@@ -1,0 +1,35 @@
+titulo: A história do café
+formato: horizontal        # horizontal | vertical | quadrado
+fps: 24
+voz: pt-BR-AntonioNeural   # veja: python -m videoia --listar-vozes
+velocidade: 1.0            # 0.8 (lento) a 1.3 (rápido)
+estilo_visual: "ilustração digital cinematográfica, cores quentes, iluminação suave, alta qualidade"
+musica:
+  humor: inspirador        # calmo | inspirador | epico | alegre | tenso | nenhum
+  volume: 0.22
+legendas: true
+
+cenas:
+  - narracao: "Você sabia que o café nasceu de uma observação curiosa de um pastor de cabras?"
+    visual: "pastor de cabras na Etiópia antigo ao amanhecer, montanhas verdes, cabras agitadas"
+    sfx: [whoosh]
+
+  - narracao: "Reza a lenda que, por volta do ano oitocentos, Kaldi notou seus animais cheios de energia depois de comer frutinhas vermelhas."
+    visual: "cabras comendo frutinhas vermelhas de um arbusto de café, close nas frutas"
+    sfx:
+      - nome: pop
+        em: 1.2
+
+  - narracao: "Dali, o café atravessou o deserto, conquistou o mundo árabe e chegou à Europa em navios cheios de especiarias."
+    visual: "caravana de camelos atravessando o deserto ao pôr do sol, depois um navio antigo no mar"
+    sfx: [whoosh]
+
+  - narracao: "Hoje, ele move economias inteiras, e o Brasil é o maior produtor do planeta."
+    visual: "vasta plantação de café no Brasil, fileiras verdes sob céu azul, trabalhadores colhendo"
+    sfx:
+      - nome: ding
+        em: 3.5
+
+  - narracao: "Da próxima vez que tomar uma xícara, lembre-se: ela carrega mil anos de história."
+    visual: "xícara de café fumegante sobre uma mesa de madeira, luz dourada da manhã, vapor"
+    sfx: [sucesso]

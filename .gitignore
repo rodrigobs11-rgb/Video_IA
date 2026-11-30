@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.spec
+.venv/
+venv/
+# saídas e arquivos de trabalho do videoia
+saida/
+.videoia_trabalho/
+*.bak
+# chaves nunca vão para o repositório
+.env
+*.key

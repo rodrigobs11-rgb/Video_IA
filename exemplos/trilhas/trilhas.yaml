@@ -1,0 +1,29 @@
+# Exemplo de trilhas extras: som de ambiente, logotipo e vídeo em janela (picture-in-picture).
+# Os arquivos ficam na mesma pasta deste roteiro.
+titulo: Exemplo de trilhas
+plataforma: youtube
+musica: {humor: calmo, volume: 0.18}
+
+cenas:
+  - narracao: "Esta é a primeira cena, com o logotipo no canto da tela."
+    visual: "montanhas ao amanhecer, névoa, luz dourada"
+  - narracao: "Na segunda cena entra um vídeo em janela, e o som de ambiente continua ao fundo."
+    visual: "mar azul, ondas suaves, luz do fim da tarde"
+  - duracao: 4
+    visual: "floresta densa, raios de sol entre as árvores"
+    texto: "Fim"
+
+trilhas:
+  - nome: Ambiente
+    tipo: audio
+    volume: 0.7
+    clipes:
+      - {arquivo: ambiente.wav, cena: 1, fade: 1.5, repetir: true}      # repete até o fim do vídeo
+  - nome: Marca
+    tipo: camada
+    clipes:
+      - {arquivo: logo.png, cena: 1, duracao: 8, posicao: topo_dir, tamanho: 0.12, fade: 0.5}
+  - nome: Janela
+    tipo: camada
+    clipes:
+      - {arquivo: pip.mp4, cena: 2, em: 1, duracao: 3, posicao: baixo_esq, tamanho: 0.28, corte: [0.5, null]}

@@ -1,0 +1,47 @@
+# Exemplo de GERAÇÃO VISUAL com ComfyUI (imagens + imagem->vídeo + personagens consistentes).
+# Antes de rodar:
+#   1. Abra o ComfyUI (python main.py) e confira que http://127.0.0.1:8188 abre.
+#   2. Em workflows/imagem_basico.json troque ckpt_name pelo nome do SEU modelo (ou exporte o seu workflow
+#      com "Save (API Format)" e troque os valores por {{prompt}}, {{semente}}, ...).
+#   3. python -m videoia exemplos/geracao_visual.yaml --estimar        (só conta o que será gerado)
+#   4. python -m videoia exemplos/geracao_visual.yaml --referencias    (retrato de cada personagem)
+#   5. python -m videoia exemplos/geracao_visual.yaml                  (o vídeo)
+titulo: O Farol
+estilo_visual: ilustração digital cinematográfica, luz dourada, cores quentes
+musica: calmo
+ambiente: mar
+
+personagens:
+  Marta:
+    descricao: mulher de 40 anos, cabelo ruivo preso, casaco azul-marinho
+    semente: 42            # mesma semente = rosto mais parecido quando só ela aparece
+  Tomás:
+    descricao: homem idoso de barba branca, boné de marinheiro, suéter de lã cinza
+    voz: pt-BR-AntonioNeural
+
+imagens:
+  provedor: comfyui
+  url: http://127.0.0.1:8188
+  workflow: workflows/imagem_basico.json
+  negativo: borrado, texto, marca d'água, mãos deformadas
+  # workflow_referencia: workflows/com_referencia.json   # opcional: usado quando há retrato do personagem
+
+video_ia:                  # anima as imagens (opcional; remova o bloco para usar só a câmera virtual)
+  workflow: workflows/video_svd_vhs.json
+  quadros: 25
+  fps: 12
+  ajuste: vai_e_volta      # ou congelar / desacelerar
+  todas: false             # true = anima todas as cenas; false = só as marcadas com movimento_ia
+
+cenas:
+  - narracao: Marta chegou ao farol quando a maré começava a subir.
+    visual: Marta diante do farol ao entardecer, ondas batendo nas pedras
+    movimento_ia: ondas batendo nas pedras, nuvens se movendo devagar
+  - falas:
+      - "Marta: O senhor mora aqui sozinho?"
+      - "Tomás: Sozinho, nunca. Tenho o mar."
+    visual: Marta e Tomás conversando na porta do farol
+    personagens: [Marta, Tomás]
+  - narracao: Naquela noite, a luz do farol não se apagou.
+    visual: farol aceso à noite, feixe de luz atravessando a neblina
+    semente: 1234          # outra semente só desta cena, se a imagem não agradou

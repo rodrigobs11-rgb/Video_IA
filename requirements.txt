@@ -1,0 +1,6 @@
+pyyaml>=6.0
+numpy>=1.26
+scipy>=1.11
+pillow>=10.0
+requests>=2.31
+edge-tts>=6.1

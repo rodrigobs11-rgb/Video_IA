@@ -1,0 +1,48 @@
+# Exemplo de PERSONAGENS e FALAS (dublagem com vozes diferentes e emoções).
+# Rode:  python -m videoia exemplos/dialogo_farol.yaml --rapido
+# Sem internet use:  --voz-motor silencio --imagens procedural   (só para testar o pipeline)
+titulo: O Farol
+plataforma: youtube
+estilo_visual: ilustração digital cinematográfica, luz de lanterna, cores frias
+musica: {humor: tenso, volume: 0.2}
+legendas: destaque
+
+# Ficha dos personagens: a descrição entra em toda imagem em que eles aparecem.
+# voz vazia = escolhida automaticamente (diferente da do narrador).
+personagens:
+  Marta:
+    descricao: mulher jovem, cabelo ruivo, casaco azul de lã
+    genero: f
+    semente: 42            # mesma semente nas cenas em que só ela aparece
+    # referencia: marta.png   # imagem de referência (provedores openai/a1111+ControlNet)
+  Beto:
+    descricao: faroleiro idoso, barba branca, capa de chuva amarela
+    genero: m
+    tom: -15               # voz um pouco mais grave
+
+# Gerador de imagens deste roteiro (a escolha na linha de comando/aba Gerar vale mais):
+# imagens:
+#   provedor: a1111        # Stable Diffusion local; ou openai (chave em OPENAI_API_KEY)
+#   url: http://127.0.0.1:7860
+#   passos: 25
+#   negativo: borrado, texto, mãos deformadas
+
+cenas:
+  - visual: o farol sobre as pedras, noite de tempestade, mar revolto
+    narracao: A tempestade chegou antes que Marta alcançasse a porta do farol.
+    emocao: misterio
+    camera: zoom_in
+    sfx: [impacto]
+
+  - visual: Marta empurra a porta pesada e entra no escuro
+    falas:
+      - {personagem: Marta, texto: "Tem alguém aí?", emocao: medo}
+      - {personagem: Beto, texto: "Só o vento, menina. Entre, você está encharcada."}
+      - "Marta: Eu vim por causa da carta do meu avô."
+      - {texto: "O velho faroleiro demorou a responder.", emocao: calma}
+
+  - visual: Beto acende a lâmpada do farol, luz dourada
+    personagens: [Beto]          # só ele aparece na imagem desta cena
+    falas:
+      - {personagem: Beto, texto: "Seu avô era o melhor guardião que esta costa já teve.", emocao: triste}
+      - {personagem: Marta, texto: "Então me ensine a acender a luz!", emocao: alegre}

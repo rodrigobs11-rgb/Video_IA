@@ -1,0 +1,30 @@
+name: Executavel
+# Gera o videoia como programa (sem precisar instalar Python) para Windows, macOS e Linux.
+# Como usar: suba esta pasta para um repositório no GitHub, abra a aba "Actions" > "Executavel" > "Run workflow"
+# e baixe os arquivos .zip em "Artifacts" ao terminar.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+jobs:
+  construir:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: FedericoCarboni/setup-ffmpeg@v3     # ffmpeg/ffprobe no PATH (inclusive macOS, sem build no FFmpeg-Builds); o script os copia. Sem isso, ele baixa do FFmpeg-Builds (Win/Linux)
+      - run: python construir_executavel.py
+      - name: Teste rápido do programa gerado
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then ./dist/videoia/videoia.exe --listar; else ./dist/videoia/videoia --listar; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: videoia-${{ runner.os }}
+          path: dist/videoia

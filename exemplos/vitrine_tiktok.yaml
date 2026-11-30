@@ -1,0 +1,51 @@
+# Vitrine dos recursos: um vídeo vertical no estilo TikTok/Reels/Shorts.
+# Rode:  python -m videoia exemplos/vitrine_tiktok.yaml --rapido
+titulo: 3 hábitos para focar melhor
+plataforma: tiktok            # vertical, 30 fps, legendas em destaque, transição deslizando
+abertura: true                # mostra o título animado no começo
+sfx_transicao: whoosh         # um "whoosh" em cada transição
+voz: pt-BR-FranciscaNeural
+velocidade: 1.1
+estilo_visual: "ilustração digital vibrante, iluminação cinematográfica, alta qualidade"
+musica: {humor: inspirador, volume: 0.2}
+legendas:
+  cor: "#FFE600"              # cor da palavra que está sendo falada
+
+cenas:
+  - narracao: "Você sente que o dia passa e nada rende? Esses três hábitos mudam isso."
+    visual: "pessoa cansada em frente ao computador, mesa bagunçada, luz fria"
+    camera: {preset: zoom_in, zoom: 1.3}
+
+  - narracao: "Primeiro: defina uma única prioridade antes de abrir o celular."
+    visual: "caderno aberto com uma única tarefa circulada, luz da manhã"
+    textos:
+      - {texto: "HÁBITO 1", posicao: topo, estilo: destaque, animacao: pop, em: 0.2, duracao: 2.5}
+    transicao: deslizar_esq
+    sfx: [{nome: pop, em: 0.2}]
+
+  - narracao: "Segundo: trabalhe em blocos de vinte e cinco minutos, sem distrações."
+    visual: "relógio de areia ao lado de um notebook, ambiente calmo e organizado"
+    textos:
+      - {texto: "HÁBITO 2", posicao: topo, estilo: destaque, animacao: pop, em: 0.2, duracao: 2.5}
+      - {texto: "25 min de foco", posicao: baixo, animacao: digitar, em: 2.5}
+    transicao: circulo
+    camera:                   # câmera com keyframes: começa aberta, aproxima e desliza
+      keyframes:
+        - {t: 0,   zoom: 1.0, x: 0.5, y: 0.5}
+        - {t: 0.6, zoom: 1.5, x: 0.2, y: 0.4}
+        - {t: 1,   zoom: 1.5, x: 0.8, y: 0.4}
+      easing: suave
+
+  - narracao: "Terceiro: termine o dia anotando o que funcionou."
+    visual: "pessoa escrevendo em um diário ao entardecer, tons quentes"
+    musica: calmo             # a música troca de clima aqui, com crossfade
+    textos:
+      - {texto: "HÁBITO 3", posicao: topo, estilo: destaque, animacao: pop, em: 0.2, duracao: 2.5}
+    transicao: dissolver
+
+  - narracao: "Comece hoje com só um deles. Salve este vídeo e me conta qual você escolheu!"
+    visual: "pessoa sorrindo ao pôr do sol, produtiva e relaxada"
+    textos:
+      - {texto: "Salve este vídeo!", posicao: centro, animacao: subir, cor: "#FFE600", tamanho: 1.1, em: 2.0}
+    sfx: [sucesso]
+    camera: zoom_out

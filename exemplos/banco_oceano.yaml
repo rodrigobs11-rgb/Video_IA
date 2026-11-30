@@ -1,0 +1,15 @@
+# Exemplo: vídeos de banco gratuito (Pexels) + pausa marcada na fala.
+# Precisa de PEXELS_API_KEY no ambiente. Veja o README ("Roteiro por modelo de texto, banco de mídia e lote").
+titulo: Curiosidades do oceano
+plataforma: tiktok
+musica: calmo
+banco: {provedor: pexels, tipo: video}
+cenas:
+  - narracao: "O oceano cobre mais de 70% do planeta. [pausa: 1s] Mesmo assim, conhecemos pouco do fundo do mar."
+    visual: vista aérea do oceano azul
+    busca: ocean aerial
+  - narracao: "Existem montanhas e vales gigantes debaixo d'água."
+    visual: relevo submarino
+    busca: underwater reef
+  - narracao: "Cuidar dos oceanos é cuidar de nós mesmos."
+    visual: onda na praia ao entardecer
