@@ -479,6 +479,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path in ("/", "/index.html"):
                 return self._arquivo(WEB / "index.html", "text/html; charset=utf-8")
+            m = re.fullmatch(r"/web/([A-Za-z0-9][A-Za-z0-9._-]*\.(js|css))", url.path)       # só os .js/.css do editor, nome simples
+            if m:
+                arq = WEB / m.group(1)
+                if not arq.is_file():
+                    return self._erro("Arquivo não encontrado.", 404)
+                return self._arquivo(arq, "text/javascript; charset=utf-8" if m.group(2) == "js" else "text/css; charset=utf-8")
             if url.path == "/api/opcoes":
                 return self._json(_opcoes())
             if url.path == "/api/roteiro":

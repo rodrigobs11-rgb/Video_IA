@@ -175,3 +175,23 @@ if __name__ == "__main__":
         if nome.startswith("test_") and callable(fn):
             fn(); n += 1; print("ok", nome)
     print(f"{n} testes passaram")
+
+
+def test_servidor_entrega_os_arquivos_do_editor_e_recusa_o_resto():
+    site = Site()
+    try:
+        web = Path(servidor.__file__).parent / "web"
+        for nome in sorted(p.name for p in web.iterdir() if p.suffix in (".js", ".css")):
+            c = http.client.HTTPConnection("127.0.0.1", site.porta, timeout=10)
+            c.request("GET", f"/web/{nome}"); r = c.getresponse(); corpo = r.read()
+            assert r.status == 200 and corpo == (web / nome).read_bytes(), nome
+            assert ("javascript" if nome.endswith(".js") else "css") in r.getheader("Content-Type"), nome
+        html = (web / "index.html").read_text(encoding="utf-8")
+        assert html.count('<script src="/web/') >= 5 and 'href="/web/editor.css"' in html     # o HTML só aponta para eles
+        for ruim in ("/web/index.html", "/web/../servidor.py", "/web/%2e%2e/servidor.py", "/web/nao_existe.js", "/web/.js",
+                     "/web/a/b.js", "/web/..%2fservidor.py.js", "/web/servidor.py"):
+            c = http.client.HTTPConnection("127.0.0.1", site.porta, timeout=10)
+            c.request("GET", ruim); r = c.getresponse(); r.read()
+            assert r.status in (400, 403, 404), (ruim, r.status)
+    finally:
+        site.fechar()

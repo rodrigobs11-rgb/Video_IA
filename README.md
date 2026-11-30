@@ -577,7 +577,11 @@ videoia/
   video.py        junção das cenas com transições, camadas (logo/PiP) e render final
   cli.py          linha de comando e orquestração do pipeline
   servidor.py     servidor local do editor visual
-  web/            editor visual (HTML/JS)
+  web/            editor visual: index.html (só a estrutura), editor.css e 9 arquivos JS carregados em ordem
+                  (01-base: estado e modelo · 02-inspetor · 03-linha-do-tempo · 04-navegacao-edicao · 05-arrastar ·
+                  06-cortes-historico-trilhas · 07-livro-banco-tema · 08-acoes · 09-inicio). São scripts comuns que
+                  dividem as mesmas variáveis globais: a ordem dos <script> em index.html importa. O servidor só
+                  entrega /web/<nome>.js e .css
 videoia_app.py, construir_executavel.py, construir_windows.bat, construir_linux_mac.sh, .github/workflows/executavel.yml   empacotamento (executável)
 testes/           test_novidades.py (tema→roteiro, banco, lote, pausas, vozes por serviço; servidores simulados), test_livro.py, test_personagens.py, test_comfy.py, test_video_ia.py, test_referencias.py (serviços
                   simulados), test_editor.py e test_editor_linha.py (servidor + navegador real, se houver Playwright: teclado, zoom, copiar/colar, solo/bloqueio, seleção múltipla, reprodução), test_audio.py e test_pipeline.py (render completo, paralelo, cancelamento): `python testes/<arquivo>.py` ou `python -m pytest testes`
