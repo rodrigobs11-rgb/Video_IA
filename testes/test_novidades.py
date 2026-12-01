@@ -29,6 +29,9 @@ TMP = tempfile.TemporaryDirectory()
 ARQ = Path(TMP.name)
 
 
+from _pulo import pular  # noqa: E402
+
+
 def _wav_bytes(seg=1.0, sr=22050):
     b = io.BytesIO()
     with wave.open(b, "wb") as w:
@@ -644,7 +647,7 @@ def test_editor_tela_opcoes_do_banco_escolher_preenche_o_video_da_cena():
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from test_editor import Site, _navegador_disponivel
     if not _navegador_disponivel():
-        print("   (pulado: Playwright não instalado)"); return
+        pular("Playwright não instalado"); return
     from playwright.sync_api import sync_playwright
     with Ambiente():
         site = Site({"titulo": "t", "musica": "nenhum", "legendas": False, "formato": "vertical", "banco": {"provedor": "pexels"},
@@ -766,7 +769,7 @@ def test_editor_mostra_a_mixagem_do_ultimo_video_e_marca_como_desatualizada_ao_e
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from test_editor import Site, _navegador_disponivel
     if not _navegador_disponivel():
-        print("   (pulado: Playwright não instalado)"); return
+        pular("Playwright não instalado"); return
     from playwright.sync_api import sync_playwright
     site = Site({"titulo": "Mix", "formato": "vertical", "fps": 12, "musica": "calmo", "legendas": False,
                  "cenas": [{"visual": "cena a", "duracao": 2}, {"visual": "cena b", "duracao": 2}]})

@@ -14,6 +14,9 @@ import yaml  # noqa: E402
 from test_editor import Site, _navegador_disponivel, _wav  # noqa: E402
 
 
+from _pulo import pular  # noqa: E402
+
+
 def _projeto(pasta: Path):
     _wav(pasta / "som.wav", 3.0)
     return {"titulo": "t", "musica": "nenhum", "legendas": False,
@@ -41,7 +44,7 @@ class Navegador:
 
 def test_setas_home_end_e_troca_de_cena():
     if not _navegador_disponivel():
-        print("   (pulado: Playwright não instalado)"); return
+        pular("Playwright não instalado"); return
     with Navegador() as n:
         pg = n.pg; cur = lambda: pg.evaluate("CURSOR")  # noqa: E731
         pg.keyboard.press("ArrowRight"); pg.keyboard.press("ArrowRight")
@@ -65,7 +68,7 @@ def test_setas_home_end_e_troca_de_cena():
 
 def test_zoom_ajustar_teclas_e_ctrl_roda():
     if not _navegador_disponivel():
-        print("   (pulado: Playwright não instalado)"); return
+        pular("Playwright não instalado"); return
     with Navegador() as n:
         pg = n.pg; pps = lambda: pg.evaluate("ppsAtual()")  # noqa: E731
         pg.keyboard.press("0")
@@ -93,7 +96,7 @@ def test_zoom_ajustar_teclas_e_ctrl_roda():
 
 def test_mudo_por_trilha_pelo_rotulo():
     if not _navegador_disponivel():
-        print("   (pulado: Playwright não instalado)"); return
+        pular("Playwright não instalado"); return
     with Navegador() as n:
         pg = n.pg
         assert pg.evaluate("D.trilhas[0].mudo") in (False, None, 0)
@@ -106,7 +109,7 @@ def test_mudo_por_trilha_pelo_rotulo():
 
 def test_copiar_recortar_colar_duplicar_e_mover_com_teclado():
     if not _navegador_disponivel():
-        print("   (pulado: Playwright não instalado)"); return
+        pular("Playwright não instalado"); return
     with Navegador() as n:
         pg = n.pg
         # --- texto: copiar e colar na cena 3 (cursor em 13 s => 1 s depois do início dela)
@@ -149,7 +152,7 @@ def test_copiar_recortar_colar_duplicar_e_mover_com_teclado():
 
 def test_lista_de_atalhos_e_janela_aberta_nao_mexe_na_linha_do_tempo():
     if not _navegador_disponivel():
-        print("   (pulado: Playwright não instalado)"); return
+        pular("Playwright não instalado"); return
     with Navegador() as n:
         pg = n.pg
         pg.keyboard.press("Shift+/") if False else pg.click("#btnAtalhos")
@@ -163,7 +166,7 @@ def test_lista_de_atalhos_e_janela_aberta_nao_mexe_na_linha_do_tempo():
 
 def test_reproducao_com_espaco_e_cursor_que_acompanha():
     if not _navegador_disponivel() or shutil.which("ffmpeg") is None:
-        print("   (pulado: Playwright ou ffmpeg ausente)"); return
+        pular("Playwright ou ffmpeg ausente"); return
     with Navegador() as n:
         pg = n.pg
         pg.keyboard.press("Space")                                               # sem prévia: só avisa
@@ -201,7 +204,7 @@ def test_reproducao_com_espaco_e_cursor_que_acompanha():
 
 def test_marcadores_criar_mover_nomear_navegar_apagar_e_salvar():
     if not _navegador_disponivel():
-        print("   (pulado: Playwright não instalado)"); return
+        pular("Playwright não instalado"); return
     with Navegador() as n:
         pg = n.pg
         pg.evaluate("definirCursor(5, false)"); pg.keyboard.press("m")
@@ -245,7 +248,7 @@ def test_marcadores_criar_mover_nomear_navegar_apagar_e_salvar():
 
 def test_solo_e_bloqueio_de_trilha_no_editor_e_no_yaml():
     if not _navegador_disponivel():
-        print("   (pulado: Playwright não instalado)"); return
+        pular("Playwright não instalado"); return
     with Navegador() as n:
         pg = n.pg
         pg.evaluate("D.trilhas.push(normTrilha({tipo: 'audio', nome: 'B', clipes: [{arquivo: 'som.wav', em: 8, duracao: 2}]}, D.cenas)); mudou(true, true)")
@@ -287,7 +290,7 @@ def test_solo_e_bloqueio_de_trilha_no_editor_e_no_yaml():
 
 def test_selecao_multipla_apagar_copiar_colar_duplicar_e_mover():
     if not _navegador_disponivel():
-        print("   (pulado: Playwright não instalado)"); return
+        pular("Playwright não instalado"); return
     with Navegador() as n:
         pg = n.pg
         pg.click(".bloco.txt"); pg.locator(".bloco.efeito").first.click(modifiers=["Shift"])
@@ -350,7 +353,7 @@ def test_solo_no_render_so_as_trilhas_em_solo_entram_no_video():
 
 def test_editor_mantem_banco_busca_tts_e_conta_pausas_na_duracao():
     if not _navegador_disponivel():
-        print("   (pulado: Playwright não instalado)"); return
+        pular("Playwright não instalado"); return
     with Navegador() as n:
         pg = n.pg
         dados = {"titulo": "t", "musica": "nenhum", "legendas": False, "banco": {"provedor": "pixabay", "tipo": "foto"},
@@ -382,7 +385,7 @@ def test_editor_mantem_banco_busca_tts_e_conta_pausas_na_duracao():
 
 def test_editor_roteiro_por_tema_mostra_erro_e_aplica_o_resultado():
     if not _navegador_disponivel():
-        print("   (pulado: Playwright não instalado)"); return
+        pular("Playwright não instalado"); return
     import json as _json
     with Navegador() as n:
         pg = n.pg
@@ -428,11 +431,17 @@ def test_editor_roteiro_por_tema_mostra_erro_e_aplica_o_resultado():
 
 def test_retangulo_seleciona_e_arrastar_um_do_grupo_move_todos():
     if not _navegador_disponivel():
-        print("   (pulado: Playwright não instalado)"); return
+        pular("Playwright não instalado"); return
     with Navegador() as n:
         pg = n.pg
         pg.wait_for_selector(".bloco.txt", state="visible"); pg.wait_for_selector(".bloco.efeito", state="visible")
-        box = lambda sel: pg.locator(sel).first.bounding_box()
+        def box(sel):                       # a linha do tempo pode se redesenhar entre a espera e a medida: tenta de novo
+            for _ in range(30):
+                b = pg.locator(sel).first.bounding_box()
+                if b:
+                    return b
+                time.sleep(0.1)
+            raise AssertionError(f"{sel} não ficou visível")
         pps = pg.evaluate("ppsAtual()")
         t, e = box(".bloco.txt"), box(".bloco.efeito")
         ty, ey = t["y"] + t["height"] / 2, e["y"] + e["height"] / 2
@@ -476,7 +485,7 @@ def test_retangulo_seleciona_e_arrastar_um_do_grupo_move_todos():
 
 def test_arrastar_o_grupo_leva_textos_e_efeitos_para_outra_cena():
     if not _navegador_disponivel():
-        print("   (pulado: Playwright não instalado)"); return
+        pular("Playwright não instalado"); return
     with Navegador() as n:
         pg = n.pg
         pg.wait_for_selector(".bloco.txt", state="visible"); pg.wait_for_selector(".bloco.efeito", state="visible")
@@ -510,14 +519,14 @@ def test_arrastar_o_grupo_leva_textos_e_efeitos_para_outra_cena():
 
 def test_medidor_ao_vivo_mostra_o_volume_enquanto_toca_e_zera_ao_pausar():
     if not _navegador_disponivel() or shutil.which("ffmpeg") is None:
-        print("   (pulado: Playwright ou ffmpeg ausente)"); return
+        pular("Playwright ou ffmpeg ausente"); return
     with Navegador() as n:
         pg = n.pg
         webm = n.s.pasta / "som.webm"
         r = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=10:d=12", "-f", "lavfi", "-i", "sine=f=440:d=12",
                             "-filter:a", "volume=0.3", "-c:v", "libvpx", "-b:v", "50k", "-c:a", "libvorbis", "-shortest", str(webm), "-y"], capture_output=True)
         if r.returncode:
-            print("   (pulado: ffmpeg sem libvorbis)"); return
+            pular("ffmpeg sem libvorbis"); return
         dados = webm.read_bytes()
 
         def servir(r):

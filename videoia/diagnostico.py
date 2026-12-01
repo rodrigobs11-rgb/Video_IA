@@ -217,6 +217,7 @@ def _imagens(roteiro):
         except Exception as e:
             r.append(Resultado("ComfyUI", FALHA if quer_comfy else PULADO,
                                f"{url} não responde ({_rede(e)}): abra o ComfyUI" if quer_comfy else f"não encontrado em {url} (só precisa se usar imagens: comfyui)"))
+    r += _workflows_comfy(roteiro, cfg, prov, url)
     quer_a1111 = prov == "a1111" or bool(os.environ.get("VIDEOIA_A1111_URL"))
     try:
         ua = imagens._url_a1111(cfg if prov == "a1111" else {})
@@ -246,6 +247,38 @@ def _imagens(roteiro):
     return r
 
 
+def _workflows_comfy(roteiro, cfg, prov, url):
+    """Com um roteiro que usa ComfyUI, confere os workflows dele (arquivo, nós, modelos), uma linha por workflow."""
+    from . import comfy, comfy_validar
+    if roteiro is None or not url:
+        return []
+    alvos = []
+    if prov == "comfyui" and cfg.get("workflow"):
+        alvos.append(("Workflow de imagem", cfg["workflow"], "imagem"))
+    vi = getattr(roteiro, "video_ia", None) or {}
+    if vi.get("workflow"):
+        alvos.append(("Workflow de vídeo", vi["workflow"], "video"))
+    saida = []
+    for nome, caminho, tipo in alvos:
+        try:
+            wf = comfy.carregar_workflow(roteiro.pasta, caminho)
+            res = comfy_validar.validar(wf, tipo, url)
+        except (ValueError, OSError) as e:
+            saida.append(Resultado(nome, FALHA, str(e)))
+            continue
+        ruins = [x for x in res if x.estado == FALHA]
+        avisos = [x for x in res if x.estado == AVISO]
+        if ruins:
+            saida.append(Resultado(nome, FALHA, " | ".join(f"{x.nome}: {x.detalhe}" for x in ruins)[:600]))
+        elif avisos:
+            saida.append(Resultado(nome, AVISO, " | ".join(f"{x.nome}: {x.detalhe}" for x in avisos)[:400]))
+        elif any(x.nome == "ComfyUI" and x.estado == PULADO for x in res):
+            saida.append(Resultado(nome, AVISO, "arquivo ok, mas o ComfyUI não respondeu: nós e modelos não conferidos"))
+        else:
+            saida.append(Resultado(nome, OK, f"{Path(str(caminho)).name}: arquivo, nós, modelos e saída conferidos (veja --validar-workflow)"))
+    return saida
+
+
 def _roteiro(caminho):
     from . import roteiro as rot
     try:
@@ -268,8 +301,8 @@ def executar(roteiro_caminho=None) -> list[Resultado]:
     return res
 
 
-def texto(res: list[Resultado]) -> str:
-    linhas = ["Diagnóstico do videoia (só consultas de leitura; nada foi gerado nem cobrado)", ""]
+def texto(res: list[Resultado], titulo: str = "Diagnóstico do videoia (só consultas de leitura; nada foi gerado nem cobrado)") -> str:
+    linhas = [titulo, ""]
     for x in res:
         linhas.append(f"{MARCA[x.estado]} {x.nome}: {x.detalhe}")
     n = {e: sum(1 for x in res if x.estado == e) for e in (OK, AVISO, FALHA, PULADO)}

@@ -131,6 +131,17 @@ ComfyUI e Stable Diffusion local (`--api`) e Pollinations. Com um roteiro (`--di
 código de saída é 1 se houver falha. As chaves nunca são mostradas. **Não ouve a fala nem vê as imagens**: depois dele, gere um vídeo
 curto com `--rapido`. Testado contra servidores simulados; os serviços reais ainda dependem da sua máquina.
 
+### Teste com serviços de verdade (`--teste-real`)
+
+O `--diagnostico` só consulta. Para ver se **gera mesmo**, rode `python -m videoia --teste-real meu.yaml`: o videoia usa a
+**primeira cena** do roteiro (sem música nem trilhas; sem roteiro, uma cena de exemplo) com o gerador de imagens, a voz e o banco
+que o roteiro escolhe, e grava em `teste_real/` (ou na pasta de `--saida`) o `teste_real.mp4`, um `quadro.png` e o
+`relatorio.txt`. Como isso **chama os serviços de verdade e pode gastar créditos**, ele mostra o que vai gerar (a mesma conta do
+`--estimar`) e pergunta `Continuar? [s/N]`; `--sim` pula a pergunta. Use `--rapido` para o teste menor (e sem vídeo por IA),
+`--imagens` e `--voz-motor` para escolher os motores. O relatório avisa de imagem em branco ou de cor única, de queda na reserva
+procedural, de voz muda, baixa ou de reserva (eSpeak) e de qualquer aviso do programa; o código de saída é 1 se algo falhou. **Ele
+mede, não julga:** assista ao MP4 e ouça a voz antes de gastar com um vídeo inteiro.
+
 ## Roteiro por modelo de texto, banco de mídia e lote
 
 Recursos inspirados no [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) (MIT), escritos do zero
@@ -399,6 +410,15 @@ não serve; o programa avisa). Depois troque, no JSON, os valores que devem vari
 (`"text": "{{prompt}}"`; um campo que seja só o marcador mantém o tipo: `"seed": "{{semente}}"` vira número).
 Marcador desconhecido dá erro, para não mandar `{{pormpt}}` ao seu modelo.
 
+**Conferir o workflow antes de gerar.** `python -m videoia --validar-workflow meu_workflow.json` (ou `--tipo-workflow video` para um
+workflow imagem→vídeo) não gera nada: confere o formato da API, se as ligações entre nós existem e os marcadores (desconhecido =
+erro; sem `{{prompt}}`/`{{semente}}`/tamanho = aviso). Com o ComfyUI ligado (`VIDEOIA_COMFY_URL` ou `http://127.0.0.1:8188`) confere
+também, no **seu** ComfyUI, se cada nó existe (custom node instalado?), se `ckpt_name`, `sampler_name`, LoRAs e outros valores de
+lista existem (o modelo de exemplo `TROQUE_PELO_SEU_MODELO.safetensors` é apontado, com os nomes que você tem) e se há um nó de
+saída. Com ele desligado, só o arquivo é conferido. O `--diagnostico meu.yaml` faz a mesma conferência dos workflows do roteiro.
+O código de saída é 1 quando há falha. Testado contra um ComfyUI simulado (as rotas `/system_stats` e `/object_info/<nó>`
+seguem a documentação, não foram chamadas num ComfyUI real).
+
 | Marcador | Valor |
 |---|---|
 | `{{prompt}}` `{{negativo}}` `{{semente}}` | descrição (cena + personagens + estilo), `imagens.negativo`, semente |
@@ -565,10 +585,12 @@ videoia/
   banco.py        vídeos e fotos de banco gratuito (Pexels/Pixabay): busca, cache e créditos
   ffmpeg_baixar.py --instalar-ffmpeg: FFmpeg pronto do FFmpeg-Builds (SHA-256, extração segura)
   diagnostico.py  --diagnostico: confere o computador e os serviços sem gerar nada
+  teste_real.py   --teste-real: gera uma cena de verdade com os seus serviços e escreve o relatório
   livro.py        importação de livros: capítulos, cenas, personagens, humor, prompts e storyboard
   voz.py          dublagem, emoções, voz por personagem e tempo por palavra (edge-tts / piper / espeak)
   imagens.py      provedores de imagem (pollinations, a1111, openai, comfyui, procedural), personagens, retratos e cache
   comfy.py        cliente do ComfyUI (enviar imagem, rodar workflow, esperar, baixar) e marcadores {{...}}
+  comfy_validar.py  --validar-workflow: confere o JSON do workflow (arquivo, nós, modelos, saída) sem gerar nada
   movimento.py    imagem -> vídeo por IA (workflow do ComfyUI) e encaixe na duração da cena
   animacao.py     câmera virtual com keyframes; cenas com vídeo, corte e velocidade
   legendas.py     legendas animadas e textos na tela (arquivo ASS)
@@ -583,8 +605,8 @@ videoia/
                   dividem as mesmas variáveis globais: a ordem dos <script> em index.html importa. O servidor só
                   entrega /web/<nome>.js e .css
 videoia_app.py, construir_executavel.py, construir_windows.bat, construir_linux_mac.sh, .github/workflows/executavel.yml   empacotamento (executável)
-testes/           test_novidades.py (tema→roteiro, banco, lote, pausas, vozes por serviço; servidores simulados), test_livro.py, test_personagens.py, test_comfy.py, test_video_ia.py, test_referencias.py (serviços
-                  simulados), test_editor.py e test_editor_linha.py (servidor + navegador real, se houver Playwright: teclado, zoom, copiar/colar, solo/bloqueio, seleção múltipla, reprodução), test_audio.py e test_pipeline.py (render completo, paralelo, cancelamento): `python testes/<arquivo>.py` ou `python -m pytest testes`
+testes/           test_novidades.py (tema→roteiro, banco, lote, pausas, vozes por serviço; servidores simulados), test_livro.py, test_personagens.py, test_comfy.py, test_comfy_validar.py, test_video_ia.py, test_referencias.py (serviços
+                  simulados), test_editor.py e test_editor_linha.py (servidor + navegador real, se houver Playwright: teclado, zoom, copiar/colar, solo/bloqueio, seleção múltipla, reprodução), test_teste_real.py (cena real, relatório e confirmação), test_audio.py e test_pipeline.py (render completo, paralelo, cancelamento). Rode tudo com `python -m pytest testes -rs`: o que depende de uma ferramenta que falta (Playwright, eSpeak, FFmpeg) aparece como *skipped*, não como aprovado. `testes/_pulo.py` faz esse pulo. O workflow `.github/workflows/testes.yml` roda a suíte completa no GitHub (Python 3.11 e 3.13, com FFmpeg, eSpeak NG e Chromium instalados)
 ```
 
 Para ligar outro gerador de imagens, escreva uma função `(Pedido, destino)` como `_a1111` em `imagens.py` e
@@ -594,7 +616,7 @@ registre o nome em `MOTORES` e em `GeradorImagens._ia`. Para outra voz, veja `vo
 
 - Sem `video_ia`, as imagens são estáticas com câmera virtual. Com `video_ia`, o movimento é o que o **seu** modelo
   produz (clipes curtos, em geral 2–5 s; o programa os estende com vai-e-volta/congelar, não cria movimento novo).
-- **Teste controlado com fala real:** com o `espeak-ng` instalado, `python testes/test_pipeline.py` sintetiza fala de
+- **Teste controlado com fala real:** com o `espeak-ng` instalado, `python -m pytest testes/test_pipeline.py` sintetiza fala de
   verdade (sem internet) e confere que as emoções mudam tom e ritmo, que cada personagem tem voz diferente e que as
   legendas começam e terminam a menos de 0,2 s da voz. No eSpeak os tempos das palavras são estimados (ele não
   informa); no edge-tts vêm do próprio serviço. Sem o `espeak-ng`, esse teste é pulado.

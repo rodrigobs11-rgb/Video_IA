@@ -641,6 +641,15 @@ def main(argv=None):
     p.add_argument("--diagnostico", action="store_true",
                    help="confere FFmpeg, pacotes, vozes e os serviços configurados (chaves, ComfyUI, banco, modelo de texto) "
                         "sem gerar nada; com um roteiro, confere também o que ele usa")
+    p.add_argument("--teste-real", action="store_true",
+                   help="gera UMA cena de verdade (a 1ª do roteiro, ou uma de exemplo) com os seus serviços de imagem, voz e banco "
+                        "e entrega o MP4, um quadro e um relatório em teste_real/; pode gastar créditos (pergunta antes)")
+    p.add_argument("--validar-workflow", metavar="ARQUIVO.json",
+                   help="confere um workflow do ComfyUI (formato da API, marcadores {{...}} e, com o ComfyUI ligado, nós, modelos e "
+                        "saída) sem gerar nada")
+    p.add_argument("--tipo-workflow", choices=["imagem", "video"], default="imagem",
+                   help="com --validar-workflow: workflow de imagem (padrão) ou de vídeo (imagem→vídeo)")
+    p.add_argument("--sim", action="store_true", help="com --teste-real: não pergunta antes de gerar")
     p.add_argument("--listar-efeitos", "--listar", action="store_true",
                    help="lista efeitos, músicas, transições, câmeras e presets")
     g2 = p.add_argument_group("roteiro por modelo de texto, banco de mídia e lote")
@@ -680,6 +689,28 @@ def main(argv=None):
         res = diagnostico.executar(a.roteiro)
         print(diagnostico.texto(res))
         return 1 if any(x.estado == diagnostico.FALHA for x in res) else 0
+    if a.validar_workflow:
+        from . import comfy_validar, diagnostico
+        try:
+            res = comfy_validar.executar(a.validar_workflow, a.tipo_workflow)
+        except (ValueError, FileNotFoundError) as e:
+            print(f"ERRO: {e}", file=sys.stderr)
+            return 2
+        print(diagnostico.texto(res, "Conferência do workflow do ComfyUI (nada foi executado nem gerado)"))
+        return 1 if any(x.estado == diagnostico.FALHA for x in res) else 0
+    if a.teste_real:
+        from . import teste_real
+        try:
+            ver, pasta = teste_real.executar(a.roteiro, Path(a.saida) if a.saida else None, a.voz_motor, a.imagens, a.semente,
+                                             a.rapido, not a.sem_movimento_ia, a.sim)
+        except util.Cancelado as e:
+            print(f"{e}", file=sys.stderr)
+            return 130
+        except (ValueError, FileNotFoundError) as e:
+            print(f"ERRO: {e}", file=sys.stderr)
+            return 2
+        print("\n" + teste_real.texto(ver, pasta.resolve()))
+        return 1 if any(v.estado == "falha" for v in ver) else 0
     if a.importar:
         return _importar(a)
     if a.tema:

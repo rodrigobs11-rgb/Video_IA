@@ -21,6 +21,9 @@ import yaml  # noqa: E402
 from videoia import servidor  # noqa: E402
 
 
+from _pulo import pular  # noqa: E402
+
+
 def _wav(destino: Path, segundos=4.0, sr=8000):
     """Primeira metade em silêncio, segunda metade um tom forte."""
     n = int(segundos * sr)
@@ -126,7 +129,7 @@ def _projeto_longo(pasta: Path):
 
 def test_navegador_onda_rolagem_automatica_e_envio_pelo_botao():
     if not _navegador_disponivel():
-        print("   (pulado: Playwright não instalado)")
+        pular("Playwright não instalado")
         return
     from playwright.sync_api import sync_playwright
     s = Site()

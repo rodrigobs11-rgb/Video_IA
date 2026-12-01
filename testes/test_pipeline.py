@@ -17,6 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from videoia import cli, roteiro as rot, util  # noqa: E402
 
 
+from _pulo import pular  # noqa: E402
+
+
 def _projeto(n_cenas=2, dur=2, personagens=True):
     d = {"titulo": "Fumaça", "formato": "vertical", "fps": 24, "musica": "calmo", "legendas": "destaque",
          "cenas": [{"visual": f"cena {i} no farol", "duracao": dur} for i in range(n_cenas)]}
@@ -165,7 +168,7 @@ def test_fala_real_do_espeak_emocoes_vozes_e_legendas():
     """Só roda se houver `espeak-ng` no PATH (fala sintetizada de verdade, sem internet)."""
     import shutil
     if not shutil.which("espeak-ng"):
-        print("   (pulado: espeak-ng não instalado)")
+        pular("espeak-ng não instalado")
         return
     from scipy.io import wavfile
     from videoia import voz

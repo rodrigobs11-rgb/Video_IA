@@ -16,6 +16,9 @@ from videoia import audio, livro, roteiro as rot  # noqa: E402
 SR = audio.SR
 
 
+from _pulo import pular  # noqa: E402
+
+
 def _rms(y):
     return float(np.sqrt(np.mean(np.square(y))))
 
@@ -243,7 +246,7 @@ def test_volume_integrado_em_lufs_confere_com_o_ffmpeg(tmp_path):
     import shutil
     from videoia import util
     if not shutil.which("ffmpeg"):
-        print("   (pulado: sem ffmpeg)"); return
+        pular("sem ffmpeg"); return
     arq = tmp_path / "t.wav"
     audio.salvar_wav(arq, _seno(1000, 5, 0.1))                           # estéreo igual, pico -20 dB: -20,0 LUFS (ffmpeg, filtro K)
     assert abs(util.volume_integrado(arq) + 20.0) < 0.3
