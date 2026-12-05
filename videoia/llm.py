@@ -24,6 +24,7 @@ from . import util
 URL_PADRAO = "https://api.openai.com/v1"
 MODELO_PADRAO = "gpt-4o-mini"
 MAX_CENAS = 40
+MAX_PLANOS_MODELO = 3            # imagens extras por cena que o modelo pode pedir
 LOCAIS = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -170,6 +171,10 @@ def validar_roteiro(bruto, cenas_max=MAX_CENAS, banco: str | None = None, estilo
         emo = _curto(c.get("emocao"), 20).lower()
         if emo and emo != "neutra" and emo in voz.EMOCOES:
             cena["emocao"] = emo
+        planos = [_curto(x, 300) for x in (c.get("planos") or []) if isinstance(x, str) and _curto(x, 300)] \
+            if isinstance(c.get("planos"), list) else []
+        if planos and not (banco and cena.get("busca")):
+            cena["planos"] = planos[:MAX_PLANOS_MODELO]
         quem = [n for n in (c.get("personagens") or []) if isinstance(n, str) and n in pers]
         if quem:
             cena["personagens"] = quem

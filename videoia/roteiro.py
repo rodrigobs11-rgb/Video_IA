@@ -139,6 +139,10 @@ class Cena:
     movimento_ia: bool | None = None   # anima a imagem por IA (None = segue video_ia.todas)
     movimento_prompt: str = ""      # como a imagem deve se mover (vazio = usa o visual da cena)
     semente: int | None = None      # semente desta cena (vale mais que a do personagem e a global)
+    narracao_audio: str | None = None   # gravação SUA da narração (em vez da voz sintética); veja cli.gravacoes
+    planos: list[str] = field(default_factory=list)   # imagens EXTRAS desta cena (cortes secos durante a fala)
+    planos_em: list[str] = field(default_factory=list)   # palavra-âncora de cada corte ("" = automático); veja planos.py
+    capitulo: str = ""                  # abre um capítulo do YouTube neste ponto (veja publicar.py)
 
     def falas_efetivas(self) -> list[Fala]:
         """O que será dublado: as `falas`, ou a `narracao` inteira lida pelo narrador."""
@@ -183,6 +187,8 @@ class Roteiro:
     tts: dict = field(default_factory=dict)       # voz de serviço (openai/elevenlabs): voz, modelo
     banco: dict = field(default_factory=dict)     # banco de mídia: provedor (pexels|pixabay) e tipo (video|foto)
     video_ia: dict = field(default_factory=dict)  # imagem -> vídeo por IA (workflow do ComfyUI)
+    gravacao: dict = field(default_factory=dict)  # narração gravada pelo usuário: whisper, idioma, modelo
+    miniatura: dict = field(default_factory=dict)  # capa do vídeo: cena (imagem de fundo) e titulo (veja publicar.py)
     sons: dict = field(default_factory=lambda: {"ambientes": {}, "efeitos": {}})   # gravações do usuário (pasta sons/)
     pasta: Path = Path(".")         # pasta do roteiro (para caminhos relativos)
 
@@ -453,6 +459,83 @@ def _video_ia(v) -> dict:
     return out
 
 
+_CHAVES_GRAVACAO = ("whisper", "idioma", "modelo", "tratar")
+
+
+def _miniatura(v) -> dict:
+    if not isinstance(v, dict) or set(v) - {"cena", "titulo"}:
+        raise ValueError("'miniatura' deve ser um bloco com cena e/ou titulo.")
+    saida = {}
+    if v.get("cena") is not None:
+        if isinstance(v["cena"], bool) or not isinstance(v["cena"], int) or v["cena"] < 1:
+            raise ValueError("miniatura.cena deve ser o número da cena (1, 2, 3...).")
+        saida["cena"] = v["cena"]
+    if v.get("titulo") is not None:
+        saida["titulo"] = " ".join(str(v["titulo"]).split())[:120]
+    return saida
+
+
+def _gravacao(v) -> dict:
+    if not isinstance(v, dict):
+        raise ValueError("'gravacao' deve ser um bloco (whisper, idioma, modelo, tratar).")
+    for k in v:
+        if k not in _CHAVES_GRAVACAO:
+            raise ValueError(f"gravacao: campo desconhecido “{k}”. Use: {', '.join(_CHAVES_GRAVACAO)}.")
+    if "whisper" in v and not isinstance(v["whisper"], bool):
+        raise ValueError("gravacao.whisper deve ser true ou false.")
+    from . import tratamento
+    tratar = v.get("tratar", "suave")
+    if tratar is True:
+        tratar = "suave"
+    if tratar is not False and str(tratar).lower() not in tratamento.NIVEIS:
+        raise ValueError(f"gravacao.tratar deve ser false ou um nível: {', '.join(tratamento.NIVEIS)}.")
+    out = {"whisper": bool(v.get("whisper", False)), "idioma": str(v.get("idioma", "pt")).strip() or "pt",
+           "modelo": str(v.get("modelo", "small")).strip() or "small",
+           "tratar": False if tratar is False else str(tratar).lower()}
+    if not re.fullmatch(r"[A-Za-z0-9_.\-]{2,40}", out["modelo"]) or not re.fullmatch(r"[A-Za-z\-]{2,10}", out["idioma"]):
+        raise ValueError("gravacao: idioma (ex.: pt, en, auto) ou modelo (ex.: small, medium) com caracteres inválidos.")
+    return out
+
+
+def _arquivo_audio(v, i: int) -> str | None:
+    if v is None or v == "":
+        return None
+    if not isinstance(v, str):
+        raise ValueError(f"Cena {i}: 'narracao_audio' deve ser o nome de um arquivo de áudio (ex.: gravacoes/cena1.mp3).")
+    return v.strip()
+
+
+MAX_PLANOS = 7
+
+
+def _planos(v, onde: str) -> tuple[list[str], list[str]]:
+    """`planos:` da cena: cada item é a descrição de uma imagem extra (texto) ou {visual: ..., em: palavra}, com a
+    palavra da fala em que o corte acontece. A imagem principal é o `visual` da cena."""
+    if v is None:
+        return [], []
+    if not isinstance(v, list):
+        raise ValueError(f"{onde}: 'planos' deve ser uma lista; cada item é um texto ou {{visual: ..., em: palavra}}.")
+    if len(v) > MAX_PLANOS:
+        raise ValueError(f"{onde}: no máximo {MAX_PLANOS} planos extras por cena (divida em cenas).")
+    visuais, ancoras = [], []
+    for k, x in enumerate(v, 1):
+        em = ""
+        if isinstance(x, dict):
+            extra = set(x) - {"visual", "em"}
+            if extra:
+                raise ValueError(f"{onde}: plano {k} tem campos desconhecidos ({', '.join(sorted(extra))}); use visual e em.")
+            em = " ".join(str(x.get("em") or "").split())[:40]
+            x = x.get("visual")
+        if not isinstance(x, str):
+            raise ValueError(f"{onde}: 'planos' deve ser uma lista de textos (ou blocos com visual), um por imagem extra.")
+        x = " ".join(x.split())
+        if not x:
+            raise ValueError(f"{onde}: o plano {k} está vazio.")
+        visuais.append(x[:300])
+        ancoras.append(em)
+    return visuais, ancoras
+
+
 def _movimento(v, onde: str):
     """`movimento_ia:` da cena: true | false | "texto do movimento" | {prompt: ...}."""
     if v is None:
@@ -549,6 +632,10 @@ def de_dicionario(dados: dict, pasta: Path = Path("."), nome_padrao="video", ani
     vi = dados.get("video_ia")
     if vi is not None:
         r.video_ia = _video_ia(vi)
+    if dados.get("gravacao") is not None:
+        r.gravacao = _gravacao(dados["gravacao"])
+    if dados.get("miniatura") is not None:
+        r.miniatura = _miniatura(dados["miniatura"])
 
     from . import audio as audio_mod
 
@@ -597,6 +684,7 @@ def de_dicionario(dados: dict, pasta: Path = Path("."), nome_padrao="video", ani
             transicao=transicoes.validar(c["transicao"], f"Cena {i}: ") if c.get("transicao") else None,
             camera=c.get("camera"),
             musica=c.get("musica"),
+            narracao_audio=_arquivo_audio(c.get("narracao_audio"), i),
             emocao=_emocao(c.get("emocao"), f"Cena {i}", voz_mod),
             ambiente=(None if c.get("ambiente") is None
                       else _ambiente(c["ambiente"], f"Cena {i}", audio_mod, r.sons)),
@@ -604,6 +692,11 @@ def de_dicionario(dados: dict, pasta: Path = Path("."), nome_padrao="video", ani
         if c.get("semente") is not None:
             cena.semente = int(_num(c["semente"], f"Cena {i}", "semente", 0, 2**31 - 1))
         cena.movimento_ia, cena.movimento_prompt = _movimento(c.get("movimento_ia"), f"Cena {i}")
+        cena.planos, cena.planos_em = _planos(c.get("planos"), f"Cena {i}")
+        cena.capitulo = " ".join(str(c.get("capitulo") or "").split())[:100]
+        if cena.planos and (cena.video or cena.busca or cena.movimento_ia):
+            raise ValueError(f"Cena {i}: 'planos' troca de imagem durante a fala; não combina com 'video', 'busca' nem 'movimento_ia' "
+                             "(use cenas separadas para isso).")
         if cena.movimento_ia and (cena.video or c.get("video")):
             raise ValueError(f"Cena {i}: 'movimento_ia' anima uma imagem; esta cena já usa um 'video' seu.")
         falas = c.get("falas")
@@ -624,7 +717,14 @@ def de_dicionario(dados: dict, pasta: Path = Path("."), nome_padrao="video", ani
                 cena.personagens.append(p.nome)
         if not 0.25 <= cena.velocidade_video <= 4:
             raise ValueError(f"Cena {i}: velocidade_video deve ficar entre 0.25 e 4.")
-        if not (cena.narracao or cena.falas or cena.visual or cena.imagem or cena.video or cena.textos):
+        if cena.narracao_audio and cena.falas:
+            raise ValueError(f"Cena {i}: 'narracao_audio' é uma gravação inteira da cena e não combina com 'falas' "
+                             "(dublagem por personagem). Use uma ou outra.")
+        if cena.narracao_audio and not (cena.narracao or cena.visual or cena.imagem or cena.video or cena.busca):
+            raise ValueError(f"Cena {i}: com 'narracao_audio', descreva a imagem em 'visual' (ou use 'imagem'/'video'/'busca'): "
+                             "sem o texto da narração o programa não tem o que mostrar.")
+        if not (cena.narracao or cena.falas or cena.visual or cena.imagem or cena.video or cena.textos
+                or cena.narracao_audio):
             raise ValueError(f"Cena {i}: preencha ao menos 'narracao', 'falas', 'visual', 'imagem' ou 'video'.")
         if not (cena.visual or cena.imagem or cena.video):
             cena.visual = cena.texto_falado or " ".join(t.texto for t in cena.textos)

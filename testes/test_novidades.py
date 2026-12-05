@@ -664,7 +664,8 @@ def test_editor_tela_opcoes_do_banco_escolher_preenche_o_video_da_cena():
                 pg.wait_for_function("document.querySelector('.opcao-banco img').naturalWidth > 0")      # a miniatura carregou
                 pg.locator(".opcao-banco button").first.click()
                 pg.wait_for_function("D.cenas[0].video === 'midia/banco_pexels_11.mp4'")
-                assert not pg.evaluate("document.querySelector('#dlgBanco').open") and pg.evaluate("tipoCena(D.cenas[0])") == "vídeo"
+                pg.wait_for_function("!document.querySelector('#dlgBanco').open")                 # fecha logo depois de preencher
+                assert pg.evaluate("tipoCena(D.cenas[0])") == "vídeo"
                 pg.click("#btnSalvar"); pg.wait_for_function("!SUJO")
                 salvo = yaml.safe_load(site.arq.read_text(encoding="utf-8"))
                 assert salvo["cenas"][0]["video"] == "midia/banco_pexels_11.mp4" and salvo["cenas"][0]["busca"] == "sea"

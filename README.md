@@ -9,6 +9,8 @@ palavra por palavra**, **textos na tela** e **transições** — tudo com um com
 roteiro.yaml ─► vozes ─► imagens/vídeos ─► câmera ─► trilha ─► transições + legendas ─► MP4
 ```
 
+> **Primeiro uso:** o `GUIA_VALIDACAO.md` traz 9 passos curtos para conferir no seu computador o que eu não pude ouvir nem testar (voz, áudio tratado, serviços de imagem, livro real, editor).
+
 ## Instalação
 
 1. Instale o **Python 3.10+**.
@@ -34,7 +36,7 @@ python -m videoia --listar-vozes
 python -m videoia --listar
 ```
 
-Opções: `--rapido`, `--plataforma`, `--voz-motor {auto,edge,piper,espeak,silencio,openai,elevenlabs}`,
+Opções: `--rapido`, `--plataforma`, `--voz-motor {auto,kokoro,edge,piper,espeak,silencio,openai,elevenlabs}`,
 `--imagens {auto,pollinations,a1111,openai,procedural}`, `--sem-legendas`, `--semente N` (muda imagens e
 música), `--trabalho PASTA` (cache), `--paralelo N` (cenas animadas ao mesmo tempo; padrão: núcleos
 do PC, até 4), `--codificacao {rapida,equilibrada,melhor}`, `--interface`, `--porta N`.
@@ -115,7 +117,7 @@ editor no navegador (projetos em `~/videoia`); com argumentos funciona como a li
 | **Linux / macOS** | `./construir_linux_mac.sh` |
 
 O resultado fica em `dist/videoia/` (cerca de 280 MB com o FFmpeg; a pasta inteira deve ser mantida junta). Os serviços
-opcionais continuam por variáveis de ambiente (veja a tabela acima). O espeak-ng, o Piper e o `pdftotext` não vão dentro: instale à parte se quiser esses recursos.
+opcionais continuam por variáveis de ambiente (veja a tabela acima). O espeak-ng, o Piper, o Kokoro (`kokoro-onnx` e o modelo) e o `pdftotext` não vão dentro: instale à parte se quiser esses recursos (o executável gerado não foi testado com o Kokoro).
 Testado: o executável **Linux** gerado aqui renderizou um vídeo (com render em paralelo, usando o FFmpeg empacotado, sem FFmpeg no sistema) e serviu o editor. O
 `.exe` do Windows e o app do macOS **não foram gerados nem testados** (só dá para gerar nesses sistemas ou pelo GitHub Actions). Sem
 assinatura digital, o Windows pode mostrar o aviso “SmartScreen” na primeira execução.
@@ -141,6 +143,141 @@ que o roteiro escolhe, e grava em `teste_real/` (ou na pasta de `--saida`) o `te
 `--imagens` e `--voz-motor` para escolher os motores. O relatório avisa de imagem em branco ou de cor única, de queda na reserva
 procedural, de voz muda, baixa ou de reserva (eSpeak) e de qualquer aviso do programa; o código de saída é 1 se algo falhou. **Ele
 mede, não julga:** assista ao MP4 e ouça a voz antes de gastar com um vídeo inteiro.
+
+## O que roda sem nada externo
+
+| Parte | Sem serviço externo | Precisa de algo de fora |
+|---|---|---|
+| Edição, linha do tempo, renderização, legendas animadas, transições, câmera virtual, mixagem | tudo embutido (FFmpeg: `--instalar-ffmpeg` baixa uma vez) | |
+| Música, ambientes e efeitos | gerados por código | |
+| Correção de áudio de gravações (`--tratar-audio`) | embutida (numpy/scipy) | |
+| Imagens | `procedural` (formas e degradês, sem IA) e as suas próprias imagens | IA de imagem: Pollinations (internet), ComfyUI/Stable Diffusion (instalação sua, GPU), API paga |
+| Voz | `silencio` (cenas com tempo e legenda, sem fala), a sua própria gravação (`narracao_audio`) e a **voz neural Kokoro**, que roda offline depois de baixar o modelo uma vez (`--instalar-voz`, seção abaixo) | `espeak-ng` ou Piper (instalação sua) ou edge-tts (internet) |
+| Legenda de fala existente | texto da `narracao` com tempos estimados | Whisper: `pip install faster-whisper` + modelo baixado uma vez |
+
+O modelo de voz não vai dentro do programa (uns 120 MB, de outro projeto): ele é baixado **uma vez** por `--instalar-voz` e, a partir daí,
+a voz roda sem internet. A correção de áudio, ao contrário, é só processamento de sinal e está dentro da ferramenta.
+
+## Voz offline em português do Brasil (Kokoro)
+
+```
+pip install kokoro-onnx            # ou: pip install -r requirements-voz.txt (traz o onnxruntime e o fonemizador; não precisa de espeak no sistema)
+python -m videoia --instalar-voz   # baixa o modelo (~120 MB) para ~/.videoia/vozes/kokoro, confere o SHA-256 e testa
+python -m videoia roteiro.yaml --voz-motor kokoro
+```
+
+Com o modelo instalado, o modo `auto` passa a usar o Kokoro **primeiro** (offline, sem depender de serviço); se ele falhar, segue para
+edge-tts, espeak e silêncio como antes. Vozes em português do Brasil: `pf_dora` (feminina), `pm_alex` e `pm_santa` (masculinas); você pode
+escrever esses nomes em `voz:` (roteiro ou personagem). Qualquer outra voz é trocada pela do mesmo gênero: o narrador padrão vira `pm_alex`,
+a personagem com `genero: f` vira `pf_dora`, e um personagem masculino com `tom` negativo vira `pm_santa`.
+
+Velocidade: medida aqui, só com CPU, o Kokoro levou cerca de **2 s de processamento por segundo de fala** (um parágrafo de 56 s de fala levou 108 s); uma GPU ou um processador mais novo muda isso. As vozes de um roteiro são geradas em sequência e ficam em cache: refazer o vídeo não gera de novo o que não mudou.
+
+Limites: só há **uma** voz feminina, então duas personagens femininas soam iguais; a emoção muda só a velocidade e o volume (o modelo não
+tem controle de tom, então `tom` positivo e `sussurro` não mudam a cor da voz); os tempos das palavras para a legenda são estimados, como no
+eSpeak. O modelo é do projeto kokoro-onnx (licença Apache 2.0); o endereço de download só pode ser trocado pela variável de ambiente
+`VIDEOIA_KOKORO_URL` e os dois arquivos são conferidos contra o SHA-256 gravado em `voz_baixar.py` (medido em 02/12/2026). Verificado: o modelo
+real gerou fala e um vídeo completo foi renderizado com ele; **ninguém ouviu** o resultado, então a clareza dos acentos e da entonação
+é sua avaliação. Os testes automáticos usam um Kokoro simulado.
+
+## Legendas de um áudio ou vídeo pronto (Whisper, opcional)
+
+Para legendar uma fala que **já existe** (uma gravação sua, um vídeo antigo), o videoia usa o Whisper no seu computador, sem enviar o
+áudio a nenhum serviço. Instale uma vez com `pip install faster-whisper`; na primeira execução ele baixa o modelo (`small`, uns 480 MB).
+
+```
+python -m videoia --transcrever fala.mp3                  # grava fala.srt
+python -m videoia --transcrever fala.mp3 -o fala.json     # .srt, .ass, .json (palavra a palavra) ou .txt, pela extensão
+python -m videoia --legendar video.mp4                    # grava video_legendado.mp4 com a legenda animada
+python -m videoia --legendar video.mp4 --estilo-legenda pop --cor-legenda "#00E5FF" --idioma-audio en --modelo-whisper medium
+```
+
+`--idioma-audio` aceita `pt` (padrão), `en`, `es`… ou `auto`; `--modelo-whisper` vai de `tiny` (rápido, erra mais) a `large-v3` (acerta
+mais, exige mais memória e tempo). O vídeo original não é alterado. **O reconhecimento erra** nomes próprios, sotaques e trechos com
+ruído: abra o `.srt` e confira antes de publicar. Foi testado só com um Whisper simulado (o modelo vem da internet): a ponte com o
+`faster-whisper` segue o formato documentado dele, mas não foi rodada com um modelo de verdade.
+
+## Episódio longo em anime, em atos (`--historia`)
+
+Para vídeos de 10 a 20 minutos no estilo "história narrada sobre imagens de anime", uma resposta só do modelo não
+serve (ele esquece os personagens e se repete). O `--historia` divide o trabalho: uma chamada para a **ficha**
+(título, gancho de abertura, personagens com aparência fixa, humor da trilha, atos) e **uma chamada por ato**, que
+recebe a ficha, o resumo dos atos anteriores e as últimas frases narradas.
+
+```bash
+export VIDEOIA_LLM_URL=...  VIDEOIA_LLM_KEY=...  VIDEOIA_LLM_MODELO=...     # o mesmo de --tema (serve Ollama)
+python -m videoia --historia "um jovem herda uma flor que desperta poderes" --minutos 12 --estilo anime -o episodio.yaml
+python -m videoia --interface episodio.yaml                  # LEIA e ajuste a história antes de gerar imagens
+python -m videoia episodio.yaml --estimar                    # quantas imagens serão geradas
+python -m videoia episodio.yaml --referencias                # retrato fixo de cada personagem (ComfyUI)
+python -m videoia episodio.yaml --imagens comfyui            # o vídeo, com o seu workflow
+```
+
+- `--minutos` (1 a 60): cerca de 3,5 cenas por minuto; cada cena é **uma imagem** (e, com `video_ia:`, um clipe).
+  Um episódio de 12 minutos tem ~42 cenas em 3 atos (4 chamadas ao modelo).
+- `--estilo anime` ou `donghua` aplica uma descrição pronta a toda imagem; qualquer outro texto é usado como veio.
+  `--personagem "Nome=descrição"` troca a aparência de um personagem da ficha.
+- O arquivo é gravado **a cada ato**: se o modelo falhar no ato 7, os seis primeiros já estão no `.yaml`.
+- **Série:** `--serie episodio1.yaml` com `--historia "o que acontece agora"` escreve o próximo episódio mantendo os
+  personagens (inclusive as descrições que você ajustou à mão), o estilo e o resumo do que já aconteceu (guardado no próprio
+  `.yaml` em `resumo_da_historia`, com o número em `episodio`). Um roteiro que não veio do `--historia` também serve: o
+  começo e o fim das narrações viram o resumo. Mantém até 8 personagens e os 12 últimos resumos.
+- Em cenas de ação o modelo pode pedir de 1 a 3 `planos` (imagens extras, veja abaixo).
+- Cenas com narração idêntica a uma já escrita são descartadas; um ato que só repete é recusado.
+- A história, os nomes e o mundo são inventados pelo modelo; não é uma cópia de nenhuma obra, mas pode lembrar
+  clichês do gênero. Não use trechos, personagens ou imagens de séries existentes sem autorização.
+- **Não verificado:** a qualidade da história com um modelo de verdade, a consistência do rosto entre cenas com o seu
+  ComfyUI, o ritmo de um episódio de 12 minutos ouvido de ponta a ponta. Testado com um modelo simulado e renderizado
+  em MP4 só com imagens procedurais e voz muda.
+
+### Várias imagens na mesma cena (`planos`)
+
+Uma fala de 17 s sobre uma luta não precisa ficar numa imagem parada. `planos:` acrescenta imagens que entram em
+**cortes secos** durante a fala, cada imagem com a sua câmera (a da cena, ou o ciclo padrão de zoom e deslocamento).
+Cada plano é uma imagem a mais para gerar (o `--estimar` já conta).
+
+**Onde o corte cai:** nos limites da fala, não em partes iguais. Cada corte vai para o começo de uma palavra: o fim de
+frase (`. ! ? …`) ou de oração (`, ; :`) mais perto do ponto proporcional da fala, com preferência pelo fim de frase.
+Para cortar numa palavra exata, use `em:` (primeira vez que ela é dita depois do corte anterior; sem acento nem pontuação).
+Os tempos das palavras são os reais do edge-tts; nas outras vozes e nas suas gravações são estimados, então o corte pode
+errar por alguns décimos de segundo. Cena sem fala ou muito curta: partes iguais (com aviso).
+
+```yaml
+- narracao: "Kai desviou do golpe, girou o corpo e acertou o peito do rival em cheio."
+  visual: "Kai e o rival frente a frente na arena, poeira no ar"
+  planos:
+    - visual: "close no punho de Kai envolto em luz verde"
+      em: "girou"                  # opcional: o corte acontece quando a fala chega nessa palavra
+    - "o rival recuando, olhos arregalados"       # sem em: o corte cai num limite de frase
+```
+
+Até 7 planos por cena (o `--historia` pede até 3). Não combina com `video`, `busca` nem `movimento_ia` na mesma cena. No
+editor: Cena → Conteúdo → **Planos extras** (uma imagem por linha; `descrição @ palavra` para ancorar o corte). A prévia de
+uma cena no editor mostra só a imagem principal.
+
+### Capítulos do YouTube e miniatura (`--capitulos`, `--miniatura`)
+
+Para um episódio longo, marque onde começa cada parte e peça os itens de publicação junto com o vídeo:
+
+```yaml
+miniatura: {cena: 3, titulo: "A FLOR DESPERTOU"}     # opcional: imagem de fundo (padrão: cena 1) e texto (padrão: o título)
+cenas:
+  - narracao: "..."
+    capitulo: "Abertura"
+```
+
+```bash
+python -m videoia episodio.yaml --imagens comfyui --capitulos --miniatura
+```
+
+- `<video>_capitulos.txt`: uma linha por capítulo (`0:00 Abertura`), com os **tempos reais** do vídeo gerado; cole na descrição.
+  O YouTube só mostra capítulos se o primeiro está em 0:00, se há 3 ou mais e se cada um tem 10 s ou mais: o programa
+  acrescenta o "Início" que faltar, descarta os curtos demais e avisa o resto.
+- `<video>_miniatura.jpg`: 1280x720, até 2 MB, o título em amarelo com contorno sobre a imagem da cena escolhida. A fonte vem
+  do sistema (DejaVu, Liberation, Arial ou Helvetica). **Confira**: a imagem de uma cena nem sempre serve de capa, e a
+  miniatura é só texto sobre a imagem (sem rostos recortados nem efeitos).
+- O `--historia` já marca `capitulo:` na 1ª cena de cada ato e define a `miniatura`. No editor: campo **Abre um capítulo do
+  YouTube** na cena (a `miniatura` fica no YAML e o editor a preserva).
 
 ## Roteiro por modelo de texto, banco de mídia e lote
 
@@ -294,6 +431,7 @@ formato sem editá-lo.
 | Campo | O que faz |
 |---|---|
 | `narracao` | texto dublado (e legendado). Sem narração, a cena dura `duracao` segundos |
+| `narracao_audio` | usa uma **gravação sua** (mp3, wav, m4a…) como a fala da cena, no lugar da voz sintética (veja "Narração gravada por você") |
 | `visual` | descrição da imagem gerada por IA (se vazio, usa a narração) |
 | `imagem` | usa uma imagem sua (caminho relativo ao roteiro) em vez de gerar |
 | `video` | usa um vídeo seu; `corte: [inicio, fim]` escolhe o trecho e `velocidade_video: 0.25–4` dá câmera lenta ou acelerada. O áudio original é descartado |
@@ -361,6 +499,49 @@ volume no edge-tts e no eSpeak; é **prosódia, não atuação**, e o Piper a ig
 
 **Sincronização labial:** não existe. As imagens são estáticas com câmera virtual, então não há boca para sincronizar;
 isso só faria sentido com personagens animados.
+
+### Narração gravada por você
+
+Em vez da voz sintética, uma cena pode usar a sua gravação: `narracao_audio: gravacoes/cena1.mp3` (caminho relativo ao roteiro).
+A cena dura a gravação mais as folgas de sempre, e a gravação entra no áudio no lugar da voz (a voz, a emoção e a velocidade
+do roteiro não se aplicam nessa cena; não combina com `falas`). Escreva também a `visual` (a imagem não é deduzida de uma gravação).
+
+Para a **legenda** há três jeitos:
+- `narracao: "o texto que você gravou"`: a legenda usa esse texto com tempos **estimados** pela parte falada da gravação (como no eSpeak);
+- `gravacao: {whisper: true}` no topo do roteiro (precisa de `pip install faster-whisper`): o Whisper dá o tempo real de cada palavra
+  e, se a cena não tem `narracao`, também o texto. Opções: `idioma` (padrão `pt`) e `modelo` (padrão `small`). Os tempos ficam no cache;
+- nenhum dos dois: a cena é dublada, mas sem legenda (o programa avisa no log).
+
+```yaml
+gravacao: {whisper: true, idioma: pt, modelo: small}
+cenas:
+  - visual: o narrador no estúdio
+    narracao_audio: gravacoes/cena1.mp3     # o texto vem do Whisper
+  - visual: um farol
+    narracao: "Esta é a segunda cena."
+    narracao_audio: gravacoes/cena2.wav     # legenda com o texto, tempos estimados
+```
+
+A gravação passa, por padrão, pelo **tratamento de voz embutido** (próxima seção); para usá-la como foi gravada: `gravacao: {tratar: false}`.
+No editor: na cena, o campo **Arquivo de áudio** (com a lista dos áudios da pasta do projeto); em **Projeto → Gravação própria**, a correção do áudio (suave, médio, forte ou desligada) e a caixa do Whisper, que mostra idioma e modelo. Campos que o editor não conhece são preservados ao salvar. Testado só no Chromium automatizado.
+
+### Corrigir o áudio de uma gravação (embutido, sem programa externo)
+
+```
+python -m videoia --tratar-audio minha_voz.m4a                         # grava minha_voz_tratado.wav e mostra antes/depois
+python -m videoia --tratar-audio minha_voz.m4a --nivel-tratamento forte -o limpa.wav
+```
+
+A cadeia usa só o que o videoia já tem (numpy e scipy; o FFmpeg só decodifica o arquivo): (1) tira o nível contínuo e os graves
+abaixo de 80 Hz (zumbido de rede, vento, pancadas); (2) reduz o ruído constante (chiado, ventilador) por subtração espectral, com o perfil
+do ruído tirado dos trechos mais quietos **da própria gravação**; (3) comprime a dinâmica, para o volume ficar parecido de uma frase à
+outra; (4) leva a fala ao nível-alvo e limita o pico em -1 dBFS sem cortar seco. Níveis: `suave` (padrão), `medio` e `forte`.
+
+O programa **mede** antes e depois (nível da fala, ruído de fundo, pico, relação sinal/ruído) e avisa quando o tratamento não resolve:
+amostras estouradas (clipping), pouca diferença entre fala e ruído (ou gravação sem nenhuma pausa, de onde sai o perfil do ruído) e
+gravação baixa demais. **Ele não ouve**: subtração demais deixa a voz "metálica", e nenhum tratamento recupera um trecho estourado nem
+tira outra voz ao fundo. Ouça o resultado e, se soar artificial, volte para `suave` ou `tratar: false`. Numa cena, o nível vem de
+`gravacao: {tratar: suave|medio|forte|false}`.
 
 ### Geração de imagens (provedores)
 
@@ -553,7 +734,7 @@ Imagens e vídeos (`.png .jpg .webp .mp4 .mov .mkv .webm`) servem de camada; áu
 
 | Parte | Motor padrão | Alternativas |
 |---|---|---|
-| Dublagem | **edge-tts** (grátis, precisa de internet) | `piper` (offline, informe o modelo `.onnx` em `voz:`), `espeak` (offline, robótica), `openai` (serviço compatível), `elevenlabs` |
+| Dublagem | **edge-tts** (grátis, precisa de internet), ou **kokoro** (offline, `--instalar-voz`) | `piper` (offline, informe o modelo `.onnx` em `voz:`), `espeak` (offline, robótica), `openai` (serviço compatível), `elevenlabs` |
 | Imagens | **pollinations.ai** (IA, grátis, sem chave) | `procedural` (arte abstrata offline) |
 | Sincronia das legendas | tempo real de cada palavra, informado pelo edge-tts | estimativa pelo tamanho das palavras (outros motores) |
 | Música e efeitos | sintetizados com numpy | — |
@@ -585,9 +766,12 @@ videoia/
   banco.py        vídeos e fotos de banco gratuito (Pexels/Pixabay): busca, cache e créditos
   ffmpeg_baixar.py --instalar-ffmpeg: FFmpeg pronto do FFmpeg-Builds (SHA-256, extração segura)
   diagnostico.py  --diagnostico: confere o computador e os serviços sem gerar nada
+  tratamento.py   --tratar-audio e a limpeza das gravações: graves/zumbido, ruído, compressão, nível (numpy/scipy)
+  transcricao.py  --transcrever e --legendar: Whisper local (faster-whisper) -> .srt/.ass/.json/.txt ou legenda gravada no vídeo
   teste_real.py   --teste-real: gera uma cena de verdade com os seus serviços e escreve o relatório
   livro.py        importação de livros: capítulos, cenas, personagens, humor, prompts e storyboard
-  voz.py          dublagem, emoções, voz por personagem e tempo por palavra (edge-tts / piper / espeak)
+  voz.py          dublagem, emoções, voz por personagem e tempo por palavra (kokoro / edge-tts / piper / espeak)
+  voz_baixar.py   --instalar-voz: baixa o modelo Kokoro (SHA-256) e testa
   imagens.py      provedores de imagem (pollinations, a1111, openai, comfyui, procedural), personagens, retratos e cache
   comfy.py        cliente do ComfyUI (enviar imagem, rodar workflow, esperar, baixar) e marcadores {{...}}
   comfy_validar.py  --validar-workflow: confere o JSON do workflow (arquivo, nós, modelos, saída) sem gerar nada
@@ -606,7 +790,7 @@ videoia/
                   entrega /web/<nome>.js e .css
 videoia_app.py, construir_executavel.py, construir_windows.bat, construir_linux_mac.sh, .github/workflows/executavel.yml   empacotamento (executável)
 testes/           test_novidades.py (tema→roteiro, banco, lote, pausas, vozes por serviço; servidores simulados), test_livro.py, test_personagens.py, test_comfy.py, test_comfy_validar.py, test_video_ia.py, test_referencias.py (serviços
-                  simulados), test_editor.py e test_editor_linha.py (servidor + navegador real, se houver Playwright: teclado, zoom, copiar/colar, solo/bloqueio, seleção múltipla, reprodução), test_teste_real.py (cena real, relatório e confirmação), test_audio.py e test_pipeline.py (render completo, paralelo, cancelamento). Rode tudo com `python -m pytest testes -rs`: o que depende de uma ferramenta que falta (Playwright, eSpeak, FFmpeg) aparece como *skipped*, não como aprovado. `testes/_pulo.py` faz esse pulo. O workflow `.github/workflows/testes.yml` roda a suíte completa no GitHub (Python 3.11 e 3.13, com FFmpeg, eSpeak NG e Chromium instalados)
+                  simulados), test_editor.py e test_editor_linha.py (servidor + navegador real, se houver Playwright: teclado, zoom, copiar/colar, solo/bloqueio, seleção múltipla, reprodução), test_teste_real.py (cena real, relatório e confirmação), test_transcricao.py (Whisper simulado, legenda gravada no vídeo), test_gravacao.py (narração gravada pelo usuário: leitura, cache, legenda e render), test_tratamento.py (limpeza de voz medida em fala sintética), test_voz_kokoro.py (voz offline: escolha, emoção, auto, instalação), test_audio.py e test_pipeline.py (render completo, paralelo, cancelamento). Rode tudo com `python -m pytest testes -rs`: o que depende de uma ferramenta que falta (Playwright, eSpeak, FFmpeg) aparece como *skipped*, não como aprovado. `testes/_pulo.py` faz esse pulo. O workflow `.github/workflows/testes.yml` roda a suíte completa no GitHub (Python 3.11 e 3.13, com FFmpeg, eSpeak NG e Chromium instalados)
 ```
 
 Para ligar outro gerador de imagens, escreva uma função `(Pedido, destino)` como `_a1111` em `imagens.py` e
@@ -624,7 +808,7 @@ registre o nome em `MOTORES` e em `GeradorImagens._ia`. Para outra voz, veja `vo
   pollinations, Stable Diffusion local, ComfyUI (imagens e vídeo) e a API paga foram testados só com simulações do formato dos pedidos, e
   nenhum áudio foi ouvido por uma pessoa. Rode um vídeo curto com cada serviço que for usar antes de um projeto longo.
 - **Roteiro por modelo de texto, banco de mídia (inclusive as opções com miniatura no editor) e vozes por serviço** (`--tema`, `busca:`, `openai`, `elevenlabs`): testados só com servidores simulados que imitam o formato dos pedidos; Pexels, Pixabay, OpenAI, ElevenLabs e Ollama reais não foram testados. A qualidade e a veracidade do roteiro dependem do modelo; as licenças e os créditos das mídias de banco são responsabilidade sua.
-- **Não incorporado do MoneyPrinterTurbo:** publicação automática (TikTok/YouTube), transcrição Whisper e API/Docker — ver o documento de comparação no projeto.
+- **Não incorporado do MoneyPrinterTurbo:** publicação automática (TikTok/YouTube) e API/Docker (a transcrição Whisper existe como `--transcrever`/`--legendar`, para arquivos prontos; ela não substitui os tempos das vozes dos roteiros) — ver o documento de comparação no projeto.
 - **Importador:** testado com um livro sintético de 141 mil palavras/40 capítulos (≈ 8 s, 18 MB de memória) e com PDFs simulados; não com livros reais. A atribuição de falas é heurística (travessão ou aspas, com verbo de fala): “disse ele/ela” só é resolvido quando há um único candidato do gênero (o gênero vem da descrição ou do fim do nome, que erra em nomes como Luca ou Nicola), e uma cena cortada no meio de uma fala entre aspas fica como narração. Revise no editor.
 - A música e os efeitos são sintéticos: bons como fundo, mas não substituem uma trilha composta.
 - Emojis nos textos dependem de uma fonte de emoji instalada no seu sistema; sem ela, saem

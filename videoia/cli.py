@@ -1,11 +1,13 @@
 """Linha de comando e orquestração do pipeline."""
 import argparse
+import dataclasses
+import importlib.util
 import re
 import sys
 import unicodedata
 from pathlib import Path
 
-from . import (animacao, audio, imagens, legendas, movimento, roteiro as rot, transicoes,
+from . import (animacao, audio, imagens, legendas, movimento, planos as planos_mod, roteiro as rot, transicoes,
                util, video, voz)
 
 CODIFICACAO = {"rapida": "veryfast", "equilibrada": "medium", "melhor": "slow"}   # preset do x264
@@ -41,6 +43,14 @@ def validar_projeto(r: rot.Roteiro):
             raise ValueError(f"Cena {i}: vídeo não encontrado: {r.pasta / c.video}")
         if c.imagem and not (r.pasta / c.imagem).expanduser().exists():
             raise ValueError(f"Cena {i}: imagem não encontrada: {r.pasta / c.imagem}")
+        if c.narracao_audio:
+            if not (r.pasta / c.narracao_audio).expanduser().is_file():
+                raise ValueError(f"Cena {i}: gravação não encontrada: {r.pasta / c.narracao_audio}")
+            if Path(c.narracao_audio).suffix.lower() not in rot.EXT_AUDIO:
+                raise ValueError(f"Cena {i}: 'narracao_audio' deve ser um arquivo de áudio ({', '.join(rot.EXT_AUDIO)}).")
+            if r.gravacao.get("whisper") and importlib.util.find_spec("faster_whisper") is None:
+                raise ValueError("gravacao.whisper está ligado, mas o pacote faster-whisper não está instalado "
+                                 "(pip install faster-whisper). Desligue-o para usar só o texto da 'narracao'.")
         for t in c.textos:
             if t.cor:
                 legendas._cor(t.cor)   # levanta ValueError se inválida
@@ -100,7 +110,8 @@ def _tamanho(r, rapido):
 def preparar_visuais(r, trabalho: Path, w, h, motor_img="auto", semente=7, rapido=False,
                      movimento_ia=True, log=print, so: set | None = None):
     """Imagem (e, se pedido, movimento por IA) de cada cena. `so` = números de cena (1..n) a fazer:
-    as outras ficam None. Devolve (visuais, ia_ajuste), com ia_ajuste[i] = duração do clipe de IA."""
+    as outras ficam None. Devolve (visuais, ia_ajuste, extras): ia_ajuste[i] = duração do clipe de IA e
+    extras[i] = imagens dos `planos:` da cena i (além da principal)."""
     gerador = imagens.GeradorImagens(motor_img, semente, r.pasta, r)
     gerador.verificar()
     from . import banco as banco_mod
@@ -117,7 +128,7 @@ def preparar_visuais(r, trabalho: Path, w, h, motor_img="auto", semente=7, rapid
     if movimento_ia:
         mov.verificar()
     n = len(r.cenas)
-    visuais, ia_ajuste = [], {}
+    visuais, ia_ajuste, extras = [], {}, {}
     for i, c in enumerate(r.cenas, 1):
         if so is not None and i not in so:
             visuais.append(None)
@@ -132,6 +143,10 @@ def preparar_visuais(r, trabalho: Path, w, h, motor_img="auto", semente=7, rapid
             destino = trabalho / f"img_{i:02d}_{gerador.chave(i, c, r.estilo_visual, w, h)}.png"
             imagem = gerador.gerar(i, c, r.estilo_visual, w, h, destino)
             visuais.append(imagem)
+            for k, texto in enumerate(c.planos, 1):
+                ck = dataclasses.replace(c, visual=texto, imagem=None, planos=[])
+                dest_k = trabalho / f"img_{i:02d}_p{k}_{gerador.chave(i + 1000 * k, ck, r.estilo_visual, w, h)}.png"
+                extras.setdefault(i, []).append(gerador.gerar(i + 1000 * k, ck, r.estilo_visual, w, h, dest_k))
             if movimento_ia and movimento.ativo(r, c):
                 log(f"   cena {i}/{n}: animando a imagem por IA (pode demorar)...")
                 clipe_ia = mov.gerar(i, c, imagem, w, h,
@@ -147,7 +162,7 @@ def preparar_visuais(r, trabalho: Path, w, h, motor_img="auto", semente=7, rapid
             log(f"   mídia de banco em {len(do_banco)} cena(s); créditos e licença: {cred}")
     for a in gerador.avisos + mov.avisos + (bm.avisos if bm else []):
         log("   AVISO: " + a)
-    return visuais, ia_ajuste
+    return visuais, ia_ajuste, extras
 
 
 def estimar(r, saida: Path, trabalho: Path | None = None, motor_img="auto", semente=7,
@@ -177,6 +192,10 @@ def estimar(r, saida: Path, trabalho: Path | None = None, motor_img="auto", seme
                 out["imagens_prontas"] += 1
             else:
                 out["imagens_novas"] += 1
+            for k, texto in enumerate(c.planos, 1):
+                ck = dataclasses.replace(c, visual=texto, imagem=None, planos=[])
+                dest_k = trabalho / f"img_{i:02d}_p{k}_{ger.chave(i + 1000 * k, ck, r.estilo_visual, w, h)}.png"
+                out["imagens_prontas" if dest_k.exists() else "imagens_novas"] += 1
         if com_mov and movimento.ativo(r, c):
             pronto = (imagem is not None and imagem.is_file() and
                       (trabalho / f"ia_{i:02d}_{mov.chave(i, c, imagem, w, h)}.mp4").exists())
@@ -229,7 +248,7 @@ def gerar_cena(r, idx: int, trabalho: Path, motor_img="auto", semente=7, rapido=
         raise ValueError(f"Cena {idx} não existe (o roteiro tem {len(r.cenas)}).")
     trabalho.mkdir(parents=True, exist_ok=True)
     w, h = _tamanho(r, rapido)
-    visuais, _ = preparar_visuais(r, trabalho, w, h, motor_img, semente, rapido, movimento_ia, log, so={idx})
+    visuais, _, _ = preparar_visuais(r, trabalho, w, h, motor_img, semente, rapido, movimento_ia, log, so={idx})
     return visuais[idx - 1]
 
 
@@ -253,6 +272,16 @@ def construir(r: rot.Roteiro, saida: Path, motor_voz="auto", motor_img="auto",
     log("[1/5] Gerando as vozes (dublagem)...")
     narracoes, usados = [], set()
     for i, c in enumerate(r.cenas, 1):
+        if c.narracao_audio:                               # gravação do usuário: sem voz sintética nesta cena
+            from . import transcricao
+            arq, texto = transcricao.preparar_gravacao(r, i, c, trabalho, log)
+            if texto and not c.narracao:
+                r.cenas[i - 1] = dataclasses.replace(c, narracao=texto)
+            elif not texto and r.legendas:
+                log(f"   AVISO: cena {i}: gravação sem texto, então sem legenda (escreva a 'narracao' ou ligue gravacao: {{whisper: true}}).")
+            narracoes.append(arq)
+            log(f"   cena {i}: gravação própria ({c.narracao_audio}); voz, emoção e velocidade do roteiro não se aplicam")
+            continue
         falas = c.falas_efetivas()
         if not falas:
             narracoes.append(None)
@@ -307,7 +336,7 @@ def construir(r: rot.Roteiro, saida: Path, motor_voz="auto", motor_img="auto",
     # 3. mídia visual -------------------------------------------------------------
     util.verificar()
     log("[2/5] Criando as imagens das cenas...")
-    visuais, ia_ajuste = preparar_visuais(r, trabalho, w, h, motor_img, semente, rapido, movimento_ia, log)
+    visuais, ia_ajuste, extras = preparar_visuais(r, trabalho, w, h, motor_img, semente, rapido, movimento_ia, log)
 
     # 4. clipes + trilha ---------------------------------------------------------
     util.verificar()
@@ -320,10 +349,22 @@ def construir(r: rot.Roteiro, saida: Path, motor_voz="auto", motor_img="auto",
         por_banco = bool(c.busca) and not c.video and not c.imagem and fonte.suffix.lower() in rot.EXT_VIDEO
         ajuste = r.video_ia.get("ajuste", "congelar") if por_ia else "vai_e_volta" if por_banco else "congelar"
         veloc = movimento.velocidade_para(ajuste, ia_ajuste[i], dur_clipe) if por_ia else c.velocidade_video
+        fontes = [fonte] + extras.get(i, [])
+        cortes, avisos_c = None, []
+        if len(fontes) > 1:             # onde trocar de imagem: nos limites da fala (veja planos.py)
+            pal = (voz.palavras_da_fala(narracoes[i - 1], c.texto_falado, dfalas[i - 1])
+                   if narracoes[i - 1] is not None else [])
+            cortes, avisos_c = planos_mod.cortes(pal, len(fontes) - 1, leads[i - 1], antes, dur_clipe, c.planos_em)
         chave = util.hash_curto(fonte.name, fonte.stat().st_size, f"{dur_clipe:.3f}", fps, w, h,
-                                repr(c.camera), c.corte, veloc, ajuste, i if c.camera is None else 0)
+                                repr(c.camera), c.corte, veloc, ajuste, i if c.camera is None else 0,
+                                [(f.name, f.stat().st_size) for f in fontes[1:]], [round(x, 2) for x in cortes or []])
         destino = trabalho / f"clipe_{i:02d}_{chave}.mp4"
-        if not destino.exists():
+        if not destino.exists() and len(fontes) > 1:
+            for a in avisos_c:
+                log(f"   AVISO: cena {i}: {a}")
+            tarefas.append(dict(tipo="planos", fontes=[str(f) for f in fontes], destino=str(destino), dur=dur_clipe,
+                                fps=fps, w=w, h=h, camera=c.camera, idx=i, cortes=cortes))
+        elif not destino.exists():
             tarefas.append(dict(tipo="video" if (c.video or por_ia or por_banco) else "imagem", fonte=str(fonte),
                                 destino=str(destino), corte=None if por_ia else c.corte, velocidade=veloc,
                                 dur=dur_clipe, fps=fps, w=w, h=h, camera=c.camera, idx=i, ajuste=ajuste))
@@ -413,6 +454,30 @@ def construir(r: rot.Roteiro, saida: Path, motor_voz="auto", motor_img="auto",
                 mixagem=dict(medida, lufs=lufs, avisos=avisos_mix))
 
 
+def _publicacao(r, res, capitulos: bool, miniatura: bool, log=print):
+    """Itens de publicação ao lado do vídeo: capítulos (com os tempos reais) e miniatura."""
+    from . import publicar
+    saida = Path(res["saida"])
+    if capitulos:
+        lista, avisos = publicar.capitulos(r.cenas, res["inicios"], res["duracao"])
+        for av in avisos:
+            log(f"AVISO (capítulos): {av}")
+        if lista:
+            arq = saida.with_name(saida.stem + "_capitulos.txt")
+            arq.write_text(publicar.texto_capitulos(lista, res["duracao"]), encoding="utf-8")
+            log(f"Capítulos: {arq} ({len(lista)})")
+    if miniatura:
+        cfg = r.miniatura or {}
+        n = cfg.get("cena", 1)
+        if n > len(r.cenas):
+            raise ValueError(f"miniatura.cena = {n}, mas o roteiro só tem {len(r.cenas)} cenas.")
+        origem = res["imagens"][n - 1]
+        if origem is None:
+            raise ValueError(f"A cena {n} não tem imagem para a miniatura; escolha outra em `miniatura: {{cena: N}}`.")
+        arq = publicar.miniatura(Path(origem), cfg.get("titulo") or r.titulo, saida.with_name(saida.stem + "_miniatura.jpg"))
+        log(f"Miniatura: {arq} ({arq.stat().st_size // 1024} KB). Confira: a imagem de uma cena nem sempre serve de capa.")
+
+
 def _listas():
     print("Plataformas (preset):", ", ".join(rot.PLATAFORMAS))
     print("Transições:", ", ".join(transicoes.TRANSICOES))
@@ -422,6 +487,56 @@ def _listas():
     print("Efeitos (sfx):", ", ".join(sorted(audio.EFEITOS)))
     print("Ambientes:", ", ".join(sorted(audio.AMBIENTES)))
     print("Músicas (humor):", ", ".join(audio.humores_disponiveis()))
+
+
+def _transcricao(a) -> int:
+    """--transcrever e --legendar: Whisper local sobre a fala de um arquivo."""
+    from . import transcricao
+    try:
+        cfg = legendas.CfgLegenda(a.estilo_legenda, a.cor_legenda, a.posicao_legenda)
+        legendas._cor(cfg.cor)                                # valida #RRGGBB antes de gastar tempo no Whisper
+        if a.legendar:
+            saida = transcricao.legendar_video(a.legendar, a.saida, a.idioma_audio, a.modelo_whisper, cfg)
+            print(f"Vídeo legendado: {saida}\nConfira a legenda: o reconhecimento erra nomes próprios e trechos com ruído.")
+            return 0
+        arq = Path(a.transcrever)
+        destino = Path(a.saida) if a.saida else arq.with_suffix(".srt")
+        if destino.suffix.lower() not in transcricao.SAIDAS:
+            raise ValueError(f"Formato de saída não suportado: '{destino.suffix}'. Use {', '.join(transcricao.SAIDAS)}.")
+        palavras = transcricao.transcrever(arq, a.idioma_audio, a.modelo_whisper)
+        transcricao.escrever(palavras, destino, cfg=cfg)
+        print(f"{len(palavras)} palavras reconhecidas -> {destino}\nConfira o texto: o reconhecimento erra nomes próprios e trechos com ruído.")
+        return 0
+    except util.Cancelado as e:
+        print(f"{e}", file=sys.stderr)
+        return 130
+    except ValueError as e:
+        print(f"ERRO: {e}", file=sys.stderr)
+        return 2
+    except RuntimeError as e:
+        print(f"ERRO: {e}", file=sys.stderr)
+        return 1
+
+
+def _tratar_audio(a) -> int:
+    """--tratar-audio: limpeza de voz embutida; mede antes e depois."""
+    from . import tratamento
+    origem = Path(a.tratar_audio)
+    destino = Path(a.saida) if a.saida else origem.with_name(origem.stem + "_tratado.wav")
+    try:
+        if destino.suffix.lower() != ".wav":
+            raise ValueError(f"A saída do tratamento é um .wav (recebi '{destino.suffix}').")
+        if destino.resolve() == origem.resolve():
+            raise ValueError("A saída não pode ser o próprio arquivo de entrada.")
+        rel = tratamento.tratar_arquivo(origem, destino, a.nivel_tratamento)
+    except util.Cancelado as e:
+        print(f"{e}", file=sys.stderr)
+        return 130
+    except (ValueError, RuntimeError) as e:
+        print(f"ERRO: {e}", file=sys.stderr)
+        return 2
+    print(tratamento.texto(rel) + f"\nGravado em {destino}\nOuça antes de usar: o programa mede, mas não ouve.")
+    return 0
 
 
 def _importar(a) -> int:
@@ -496,6 +611,54 @@ def _tema(a) -> int:
     print(f"{len(dados['cenas'])} cenas escritas pelo modelo de texto: {saida}{extra}\n"
           f"Revise (o modelo pode errar fatos) no editor: python -m videoia --interface {saida}\n"
           f"Depois gere o vídeo: python -m videoia {saida}")
+    return 0
+
+
+def _historia(a) -> int:
+    """--historia: o modelo escreve um episódio longo em atos (ficha dos personagens + um ato por chamada)."""
+    from . import historia, llm
+    try:
+        total, atos = historia.planejar(a.minutos)
+        print(f"Planejando ~{total} cenas em até {atos} atos (1 chamada para a ficha + 1 por ato; cada cena vira uma imagem).")
+        saida = Path(a.saida) if a.saida else None
+
+        def guardar(dados, feitos, n):
+            nonlocal saida
+            saida = _gravar_yaml(dados, saida or Path(_slug(dados["titulo"]) + ".yaml"))
+            print(f"  ato {feitos}/{n} escrito ({len(dados['cenas'])} cenas até aqui)")
+
+        import yaml
+        anterior = None
+        if a.serie:
+            arq_ant = Path(a.serie)
+            if not arq_ant.is_file():
+                raise ValueError(f"Roteiro anterior não encontrado: {arq_ant}")
+            anterior = yaml.safe_load(arq_ant.read_text(encoding="utf-8"))
+        dados = historia.gerar_historia(a.historia, a.minutos, a.estilo or ("" if anterior else "anime"), a.idioma,
+                                        a.plataforma or "youtube", ao_ato=guardar, anterior=anterior)
+        for item in a.personagem or []:
+            nome, _, d = item.partition("=")
+            if not nome.strip() or not d.strip():
+                raise ValueError(f"Use --personagem NOME=DESCRIÇÃO (recebi “{item}”).")
+            dados.setdefault("personagens", {})[nome.strip()] = {"descricao": d.strip()}
+        saida = _gravar_yaml(dados, saida)
+        rot.carregar(saida)
+        extra = ""
+        if a.metadados:
+            m = llm.metadados(dados, a.idioma, a.plataforma or "youtube")
+            pub = saida.with_name(saida.stem + "_publicar.txt")
+            pub.write_text(llm.texto_metadados(m), encoding="utf-8")
+            extra = f"\ntexto de publicação: {pub}"
+    except ValueError as e:
+        print(f"ERRO: {e}", file=sys.stderr)
+        return 2
+    except RuntimeError as e:
+        print(f"ERRO: {e}" + ("\nO que já foi escrito ficou em " + str(saida) if saida and saida.exists() else ""), file=sys.stderr)
+        return 1
+    print(f"{len(dados['cenas'])} cenas em {saida}{extra}\n"
+          f"Leia a história (o modelo inventa e repete): python -m videoia --interface {saida}\n"
+          f"Conte o que vai gerar: python -m videoia {saida} --estimar\n"
+          f"Retratos fixos dos personagens: python -m videoia {saida} --referencias")
     return 0
 
 
@@ -635,6 +798,8 @@ def main(argv=None):
     p.add_argument("--interface", action="store_true", help="abre o editor visual no navegador")
     p.add_argument("--porta", type=int, default=8765, help="porta da interface (padrão 8765)")
     p.add_argument("--listar-vozes", action="store_true", help="lista vozes pt do edge-tts")
+    p.add_argument("--instalar-voz", action="store_true",
+                   help="baixa uma vez o modelo de voz offline Kokoro (~120 MB, pt-BR); precisa de: pip install kokoro-onnx")
     p.add_argument("--instalar-ffmpeg", action="store_true",
                    help="baixa um FFmpeg estático (FFmpeg-Builds, com libx264/AAC) para ~/.videoia/ffmpeg, confere o SHA-256 e testa; "
                         "use --refazer para baixar de novo")
@@ -652,13 +817,42 @@ def main(argv=None):
     p.add_argument("--sim", action="store_true", help="com --teste-real: não pergunta antes de gerar")
     p.add_argument("--listar-efeitos", "--listar", action="store_true",
                    help="lista efeitos, músicas, transições, câmeras e presets")
+    gw = p.add_argument_group("transcrição local com Whisper (opcional: pip install faster-whisper)")
+    gw.add_argument("--transcrever", metavar="ARQUIVO",
+                    help="transcreve a fala de um áudio ou vídeo e grava a legenda: .srt (padrão), .ass, .json (palavra a palavra) "
+                         "ou .txt, conforme a extensão de -o")
+    gw.add_argument("--legendar", metavar="VIDEO",
+                    help="transcreve a fala do vídeo e grava a legenda animada nele (padrão: <video>_legendado.mp4)")
+    gw.add_argument("--idioma-audio", default="pt", metavar="COD",
+                    help="idioma falado, em código curto: pt, en, es… ou auto para detectar (padrão pt)")
+    gw.add_argument("--modelo-whisper", default="small", metavar="NOME",
+                    help="tiny, base, small (padrão), medium ou large-v3: maior acerta mais e é mais lento; baixado na 1ª vez")
+    gw.add_argument("--estilo-legenda", choices=list(rot.ESTILOS_LEGENDA), default="destaque",
+                    help="com --legendar (e .ass): classico, destaque (padrão) ou pop")
+    gw.add_argument("--cor-legenda", default="#FFD400", metavar="#RRGGBB", help="cor do destaque da legenda")
+    gw.add_argument("--posicao-legenda", choices=["baixo", "centro", "topo"], default="baixo")
+    gt = p.add_argument_group("tratamento de voz embutido (sem programa externo)")
+    gt.add_argument("--tratar-audio", metavar="ARQUIVO",
+                    help="limpa uma gravação de voz (tira graves e zumbido, reduz o ruído constante, nivela o volume) e grava um .wav "
+                         "(padrão: <arquivo>_tratado.wav; -o escolhe o destino); mostra as medidas de antes e depois")
+    gt.add_argument("--nivel-tratamento", choices=["suave", "medio", "forte"], default="suave",
+                    help="força do tratamento (padrão suave); forte limpa mais e arrisca deixar a voz artificial")
     g2 = p.add_argument_group("roteiro por modelo de texto, banco de mídia e lote")
     g2.add_argument("--tema", metavar="TEXTO", help="o modelo de texto escreve o roteiro YAML a partir do tema "
                     "(VIDEOIA_LLM_URL / VIDEOIA_LLM_KEY / VIDEOIA_LLM_MODELO; serve o Ollama local)")
     g2.add_argument("--cenas", type=int, default=6, help="com --tema: número de cenas (padrão 6)")
+    g2.add_argument("--historia", metavar="PREMISSA", help="o modelo escreve um EPISÓDIO LONGO (vários atos, ficha fixa de personagens) "
+                    "a partir da premissa; estilo visual em --estilo (anime, donghua ou um texto seu)")
+    g2.add_argument("--serie", metavar="ANTERIOR.yaml", help="com --historia: continua um episódio já gerado (mantém os "
+                    "personagens, o estilo e o resumo do que aconteceu; a premissa passa a ser o que acontece agora)")
+    g2.add_argument("--minutos", type=float, default=10, help="com --historia: duração aproximada da narração (1 a 60; padrão 10)")
     g2.add_argument("--idioma", default="português do Brasil", help="idioma da narração e dos textos de publicação")
     g2.add_argument("--banco", choices=["pexels", "pixabay"],
                     help="com --tema: cada cena ganha `busca:` e o roteiro usa vídeos desse banco (chave em PEXELS_API_KEY / PIXABAY_API_KEY)")
+    g2.add_argument("--capitulos", action="store_true",
+                    help="depois de gerar o vídeo, grava <video>_capitulos.txt (cenas com `capitulo:`, tempos reais)")
+    g2.add_argument("--miniatura", action="store_true",
+                    help="depois de gerar o vídeo, grava <video>_miniatura.jpg (1280x720) com o título sobre uma imagem")
     g2.add_argument("--metadados", action="store_true",
                     help="escreve <roteiro>_publicar.txt (título, descrição e hashtags) com o modelo de texto")
     g2.add_argument("--lote", metavar="ARQUIVO", help="gera vários vídeos: .json/.yaml/.jsonl com a lista de roteiros "
@@ -682,6 +876,14 @@ def main(argv=None):
         except (RuntimeError, ValueError, OSError) as e:
             print(f"ERRO: {e}", file=sys.stderr)
             return 1
+    if a.instalar_voz:
+        from . import voz_baixar
+        try:
+            voz_baixar.instalar(forcar=a.refazer)
+            return 0
+        except (RuntimeError, ValueError, OSError) as e:
+            print(f"ERRO: {e}", file=sys.stderr)
+            return 1
     from . import ffmpeg_baixar
     ffmpeg_baixar.garantir_no_path()                 # usa o FFmpeg de ~/.videoia/ffmpeg se o sistema não tiver um
     if a.diagnostico:
@@ -698,6 +900,10 @@ def main(argv=None):
             return 2
         print(diagnostico.texto(res, "Conferência do workflow do ComfyUI (nada foi executado nem gerado)"))
         return 1 if any(x.estado == diagnostico.FALHA for x in res) else 0
+    if a.transcrever or a.legendar:
+        return _transcricao(a)
+    if a.tratar_audio:
+        return _tratar_audio(a)
     if a.teste_real:
         from . import teste_real
         try:
@@ -713,6 +919,8 @@ def main(argv=None):
         return 1 if any(v.estado == "falha" for v in ver) else 0
     if a.importar:
         return _importar(a)
+    if a.historia:
+        return _historia(a)
     if a.tema:
         return _tema(a)
     if a.lote:
@@ -763,9 +971,11 @@ def main(argv=None):
             print(f"{len(feitos)} retrato(s) gerado(s) em {r.pasta / 'personagens'}. "
                   "Confira as imagens; apague e rode de novo as que não ficaram boas.")
             return 0
-        construir(r, saida, a.voz_motor, a.imagens, a.rapido, a.semente,
-                  Path(a.trabalho) if a.trabalho else None, trabalhadores=a.paralelo, codificacao=a.codificacao,
-                  movimento_ia=not a.sem_movimento_ia)
+        res = construir(r, saida, a.voz_motor, a.imagens, a.rapido, a.semente,
+                        Path(a.trabalho) if a.trabalho else None, trabalhadores=a.paralelo, codificacao=a.codificacao,
+                        movimento_ia=not a.sem_movimento_ia)
+        if a.capitulos or a.miniatura:
+            _publicacao(r, res, a.capitulos, a.miniatura)
     except (ValueError, FileNotFoundError) as e:
         print(f"ERRO: {e}", file=sys.stderr)
         return 2

@@ -1,0 +1,2 @@
+# Voz offline em português do Brasil (opcional): depois rode  python -m videoia --instalar-voz
+kokoro-onnx>=0.6.1

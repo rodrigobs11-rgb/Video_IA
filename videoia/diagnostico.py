@@ -96,6 +96,14 @@ def _vozes():
             r.append(Resultado("Voz edge-tts", AVISO, f"sem acesso ao serviço ({_rede(e)}): use piper/espeak ou --voz-motor silencio"))
     else:
         r.append(Resultado("Voz edge-tts", AVISO, "pacote edge-tts não instalado"))
+    from . import voz_baixar
+    if voz_baixar.instalado():
+        if voz_baixar.pacote_ok():
+            r.append(Resultado("Voz kokoro (offline)", OK, "modelo instalado: o modo auto usa esta voz primeiro, sem internet"))
+        else:
+            r.append(Resultado("Voz kokoro (offline)", AVISO, "modelo instalado, mas falta o pacote: pip install kokoro-onnx"))
+    else:
+        r.append(Resultado("Voz kokoro (offline)", PULADO, "não instalado (opcional: pip install kokoro-onnx e `videoia --instalar-voz`)"))
     pip = shutil.which("piper")
     r.append(Resultado("Voz piper (offline)", OK if pip else PULADO, "encontrado" if pip else "não instalado (opcional)"))
     esp = shutil.which("espeak-ng") or shutil.which("espeak")

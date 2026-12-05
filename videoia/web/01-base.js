@@ -50,9 +50,10 @@ let GER = { voz_motor: 'auto', imagens: 'auto', semente: 7 };
 try { Object.assign(GER, JSON.parse(localStorage.getItem('videoia.ger') || '{}')); } catch (e) { /* sem armazenamento */ }
 
 const CONHECIDOS_CENA = new Set(['narracao', 'visual', 'imagem', 'video', 'corte', 'velocidade_video', 'sfx', 'texto', 'textos',
-  'duracao', 'pausa', 'transicao', 'camera', 'musica', 'falas', 'personagens', 'emocao', 'ambiente', 'semente', 'movimento_ia', 'busca']);
+  'duracao', 'pausa', 'transicao', 'camera', 'musica', 'falas', 'personagens', 'emocao', 'ambiente', 'semente', 'movimento_ia', 'busca', 'narracao_audio', 'planos', 'capitulo']);
 const CONHECIDOS_TOPO = new Set(['titulo', 'plataforma', 'formato', 'fps', 'voz', 'velocidade', 'estilo_visual', 'musica',
-  'legendas', 'pausa', 'transicao', 'transicao_duracao', 'sfx_transicao', 'abertura', 'cenas', 'trilhas', 'personagens', 'imagens', 'ambiente', 'mixagem', 'video_ia', 'marcadores']);
+  'legendas', 'pausa', 'transicao', 'transicao_duracao', 'sfx_transicao', 'abertura', 'cenas', 'trilhas', 'personagens', 'imagens', 'ambiente', 'mixagem', 'video_ia', 'marcadores', 'gravacao']);
+const CONHECIDAS_GRAVACAO = new Set(['whisper', 'idioma', 'modelo', 'tratar']);
 function normMarc(m) {
   if (typeof m === 'number' && isFinite(m)) return { _id: PROX_ID++, em: Math.max(0, m), nome: '' };
   if (m && typeof m === 'object' && isFinite(Number(m.em))) return { _id: PROX_ID++, em: Math.max(0, Number(m.em)), nome: String(m.nome ?? '') };
@@ -121,7 +122,7 @@ function normCena(c) {
   for (const [k, v] of Object.entries(c)) if (!CONHECIDOS_CENA.has(k)) extras[k] = v;
   return {
     _id: PROX_ID++, _extras: extras,
-    narracao: c.narracao ?? '', visual: c.visual ?? '', imagem: c.imagem ?? '', video: c.video ?? '', busca: c.busca ?? '',
+    narracao: c.narracao ?? '', narracao_audio: c.narracao_audio ?? '', capitulo: c.capitulo ?? '', planos_txt: Array.isArray(c.planos) ? c.planos.map(x => typeof x === 'object' && x ? (x.em ? `${x.visual} @ ${x.em}` : String(x.visual ?? '')) : String(x)).join('\n') : '', visual: c.visual ?? '', imagem: c.imagem ?? '', video: c.video ?? '', busca: c.busca ?? '',
     falas: (Array.isArray(c.falas) ? c.falas : []).map(normFala), emocao: c.emocao ?? '',
     personagens: Array.isArray(c.personagens) ? c.personagens.map(String) : null,
     corte: Array.isArray(c.corte) ? [nn(c.corte[0]), nn(c.corte[1])] : [null, null],
@@ -178,6 +179,9 @@ function carregarModelo(b) {
     video_ia: (() => { const v = (b.video_ia && typeof b.video_ia === 'object') ? b.video_ia : {}; const ex = {};
       for (const [k, x] of Object.entries(v)) if (!CONHECIDAS_VIDEO_IA.has(k)) ex[k] = x;
       return { _extras: ex, url: v.url ?? '', workflow: v.workflow ?? '', quadros: nn(v.quadros), fps: nn(v.fps), ajuste: v.ajuste ?? '', todas: !!v.todas }; })(),
+    gravacao: (() => { const g = (b.gravacao && typeof b.gravacao === 'object') ? b.gravacao : {}; const ex = {};
+      for (const [k, x] of Object.entries(g)) if (!CONHECIDAS_GRAVACAO.has(k)) ex[k] = x;
+      return { _extras: ex, whisper: g.whisper === true, idioma: g.idioma ?? '', modelo: g.modelo ?? '', tratar: g.tratar === false ? 'desligado' : (g.tratar ?? '') }; })(),
     trilhas: (Array.isArray(b.trilhas) ? b.trilhas : []).map(t => normTrilha(t, cenas)),
     marcadores: (Array.isArray(b.marcadores) ? b.marcadores : []).map(normMarc).filter(Boolean),
   };
@@ -207,9 +211,15 @@ function exportPers(p) {
   return Object.assign(o, p._extras);
 }
 function exportCena(c) {
-  const o = lim({ narracao: c.narracao.trim() ? c.narracao : '', visual: c.visual, imagem: c.imagem, video: c.video, busca: (c.busca || '').trim() });
+  const o = lim({ narracao: c.narracao.trim() ? c.narracao : '', visual: c.visual, imagem: c.imagem, video: c.video, busca: (c.busca || '').trim(), narracao_audio: (c.narracao_audio || '').trim() });
   const falas = c.falas.filter(f => f.texto.trim()).map(f => lim({ personagem: f.personagem, texto: f.texto, emocao: f.emocao }));
   if (falas.length) o.falas = falas;
+  const planos = (c.planos_txt || '').split('\n').map(s => s.trim()).filter(Boolean).map(s => {
+    const k = s.lastIndexOf(' @ ');                       // "descrição @ palavra": o corte acontece nessa palavra da fala
+    return k > 0 && s.slice(k + 3).trim() ? { visual: s.slice(0, k).trim(), em: s.slice(k + 3).trim() } : s;
+  });
+  if (planos.length) o.planos = planos;
+  if ((c.capitulo || '').trim()) o.capitulo = c.capitulo.trim();
   if (c.emocao) o.emocao = c.emocao;
   if (c.personagens) o.personagens = c.personagens;
   if (c.corte[0] != null || c.corte[1] != null) o.corte = [c.corte[0] ?? 0, c.corte[1] ?? null];
@@ -242,6 +252,9 @@ function exportar() {
   if (Object.keys(img).length) o.imagens = img;
   { const V = D.video_ia; const vi = Object.assign(lim({ url: V.url, workflow: V.workflow, quadros: V.quadros, fps: V.fps, ajuste: V.ajuste }), V.todas ? { todas: true } : {}, V._extras);
     if (Object.keys(vi).length) o.video_ia = vi; }
+  { const G = D.gravacao; const gv = Object.assign(lim({ idioma: G.idioma, modelo: G.modelo }), G.whisper ? { whisper: true } : {},
+      G.tratar === 'desligado' ? { tratar: false } : lim({ tratar: G.tratar }), G._extras);
+    if (Object.keys(gv).length) o.gravacao = gv; }
   o.cenas = D.cenas.map(exportCena);
   if (D.marcadores.length) o.marcadores = [...D.marcadores].sort((a, b) => a.em - b.em).map(m => lim({ em: r2(m.em), nome: m.nome }));
   if (D.trilhas.length) o.trilhas = D.trilhas.map(t => Object.assign(lim({ nome: t.nome, tipo: t.tipo, volume: t.tipo === 'audio' ? t.volume : null }),

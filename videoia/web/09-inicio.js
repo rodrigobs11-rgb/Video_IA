@@ -5,6 +5,7 @@ function preencherListas() {
   dl('dl-vozes', OP.vozes);
   const ext = s => s.slice(s.lastIndexOf('.')).toLowerCase();
   dl('dl-img', OP.arquivos.filter(a => ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif'].includes(ext(a))));
+  dl('dl-aud', OP.arquivos.filter(a => ['.mp3', '.wav', '.m4a', '.ogg', '.flac', '.aac', '.opus'].includes(ext(a))));
   dl('dl-vid', OP.arquivos.filter(a => ['.mp4', '.mov', '.mkv', '.webm', '.avi', '.m4v'].includes(ext(a))));
 }
 async function iniciar() {

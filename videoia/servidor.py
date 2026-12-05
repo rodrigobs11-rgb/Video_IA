@@ -81,7 +81,7 @@ def _nome_seguro(nome: str) -> str:
 
 
 VOZES = ["pt-BR-AntonioNeural", "pt-BR-FranciscaNeural", "pt-BR-ThalitaNeural",
-         "pt-PT-DuarteNeural", "pt-PT-RaquelNeural"]
+         "pt-PT-DuarteNeural", "pt-PT-RaquelNeural", "pf_dora", "pm_alex", "pm_santa"]   # as três últimas: Kokoro (offline)
 
 MODELO = {
     "titulo": "Meu primeiro vídeo",

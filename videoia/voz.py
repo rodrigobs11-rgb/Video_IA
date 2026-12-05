@@ -20,6 +20,7 @@ pt-BR diferente da do narrador (edge-tts).
 import asyncio
 import dataclasses
 import json
+import threading
 import os
 import re
 import shutil
@@ -32,7 +33,7 @@ from scipy.io import wavfile
 
 from . import util
 
-MOTORES = ("auto", "edge", "piper", "espeak", "silencio", "openai", "elevenlabs")
+MOTORES = ("auto", "kokoro", "edge", "piper", "espeak", "silencio", "openai", "elevenlabs")
 SERVICOS = ("openai", "elevenlabs")      # pagos/externos: só entram quando pedidos
 URL_TTS = "https://api.openai.com/v1"
 URL_ELEVEN = "https://api.elevenlabs.io"
@@ -183,6 +184,80 @@ def _espeak(texto, velocidade, destino: Path, emocao=None, tom=0, genero=None):
                 "-s", vel, "-p", pitch, "-a", amp, "-w", destino, texto])
 
 
+# ------------------------------------------------------------ kokoro (voz neural offline, pt-BR)
+
+VOZES_PT_GENERO = {"pf_dora": "f", "pm_alex": "m", "pm_santa": "m"}
+_TRAVA_KOKORO = threading.Lock()
+_KOKORO: dict = {}            # pasta -> modelo carregado (carregar leva ~1 s; fica em memória durante a execução)
+# voz do edge-tts -> voz do Kokoro de mesmo gênero (só há 1 feminina e 2 masculinas em pt-BR)
+_PAR_KOKORO = {"pt-BR-AntonioNeural": "pm_alex", "pt-BR-FranciscaNeural": "pf_dora", "pt-BR-ThalitaNeural": "pf_dora",
+               "pt-PT-DuarteNeural": "pm_santa", "pt-PT-RaquelNeural": "pf_dora"}
+
+
+def kokoro_disponivel(pasta=None) -> bool:
+    """Pacote kokoro-onnx importável e modelo instalado (`videoia --instalar-voz`)."""
+    from . import voz_baixar
+    return voz_baixar.pacote_ok() and voz_baixar.instalado(pasta)
+
+
+def kokoro_liberar():
+    _KOKORO.clear()
+
+
+def _modelo_kokoro(pasta=None):
+    from . import voz_baixar
+    chave = str(Path(pasta) if pasta else voz_baixar.pasta_padrao())
+    with _TRAVA_KOKORO:                                      # cenas dubladas em paralelo não carregam o modelo duas vezes
+        if chave not in _KOKORO:
+            if not voz_baixar.pacote_ok():
+                raise RuntimeError("o pacote kokoro-onnx não está instalado (pip install kokoro-onnx)")
+            modelo, vozes = voz_baixar.arquivos(pasta)
+            if not (modelo.is_file() and vozes.is_file()):
+                raise RuntimeError("o modelo Kokoro não está instalado: rode `videoia --instalar-voz`")
+            from kokoro_onnx import Kokoro
+            _KOKORO[chave] = Kokoro(str(modelo), str(vozes))
+    return _KOKORO[chave]
+
+
+def voz_kokoro(voz, genero=None, tom=0) -> str:
+    """Nome da voz do Kokoro para o pedido: nome já do Kokoro, par de uma voz do edge-tts ou, pelo gênero, a padrão.
+    Masculino com `tom` negativo usa pm_santa (a outra masculina), para dois personagens não soarem iguais."""
+    from . import voz_baixar
+    if voz in voz_baixar.VOZES_PT:
+        return voz
+    g = genero or _genero_da_voz(voz)
+    par = _PAR_KOKORO.get(voz)
+    if par and (genero is None or genero == VOZES_PT_GENERO[par]):
+        base = par                                     # o personagem pediu o mesmo gênero da voz: usa o par dela
+    else:
+        base = "pf_dora" if g == "f" else "pm_alex"
+    if base == "pm_alex" and tom < 0:
+        return "pm_santa"
+    return base
+
+
+def kokoro_gerar(texto, voz, velocidade, emocao=None, genero=None, tom=0, pasta=None):
+    """(áudio float32 mono, taxa) falado pelo Kokoro. A emoção muda velocidade e volume (o modelo não tem tom)."""
+    m = _modelo_kokoro(pasta)
+    aj = _ajustes(emocao)
+    vel = float(max(0.5, min(2.0, velocidade * (1 + aj["taxa"] / 100))))
+    try:
+        y, sr = m.create(texto, voice=voz_kokoro(voz, genero, tom), speed=vel, lang="pt-br")
+    except ValueError as e:                                  # texto sem nada para falar (só pontuação/símbolos)
+        raise RuntimeError(f"o Kokoro não achou o que falar em {texto[:40]!r}: {e}") from None
+    y = np.asarray(y, dtype=np.float32)
+    if aj["volume"]:
+        y = np.clip(y * np.float32(10 ** (aj["volume"] * 0.2 / 20)), -1.0, 1.0)      # ±% do edge -> poucos dB
+    return y, int(sr)
+
+
+def _kokoro(texto, voz, velocidade, destino: Path, emocao=None, tom=0, genero=None):
+    y, sr = kokoro_gerar(texto, voz, velocidade, emocao, genero, tom)
+    if len(y) == 0:
+        raise RuntimeError("o Kokoro devolveu áudio vazio")
+    wavfile.write(str(destino), sr, (np.clip(y, -1, 1) * 32767).astype(np.int16))
+
+
 def _piper(texto, modelo, destino: Path):
     exe = shutil.which("piper")
     if not exe:
@@ -275,8 +350,9 @@ def sintetizar(texto, base: Path, motor, voz, velocidade, emocao=None, tom=0,
             return existente, motor
 
     ordem = {
-        "auto": ["edge", "espeak", "silencio"],
-        "edge": ["edge"], "piper": ["piper"],
+        # offline primeiro: com o modelo Kokoro instalado, a voz não depende de internet
+        "auto": (["kokoro"] if kokoro_disponivel() else []) + ["edge", "espeak", "silencio"],
+        "kokoro": ["kokoro"], "edge": ["edge"], "piper": ["piper"],
         "espeak": ["espeak"], "silencio": ["silencio"], "openai": ["openai"], "elevenlabs": ["elevenlabs"],
     }[motor]
     tts = tts or {}
@@ -296,6 +372,8 @@ def sintetizar(texto, base: Path, motor, voz, velocidade, emocao=None, tom=0,
                     _openai_tts(texto, voz, velocidade, tmp, emocao, str(tts.get("modelo") or "gpt-4o-mini-tts"))
                 elif m == "elevenlabs":
                     _elevenlabs_tts(texto, voz, velocidade, tmp, str(tts.get("modelo") or "eleven_multilingual_v2"))
+                elif m == "kokoro":
+                    _kokoro(texto, voz, velocidade, tmp, emocao, tom, genero)
                 elif m == "piper":
                     _piper(texto, voz, tmp)
                 elif m == "espeak":
@@ -310,10 +388,10 @@ def sintetizar(texto, base: Path, motor, voz, velocidade, emocao=None, tom=0,
             return destino, m
         except util.Cancelado:
             raise
-        except ValueError:
+        except ValueError as e:
             if m in SERVICOS:
                 raise                               # chave/voz/endereço errados: outro motor esconderia o erro
-            erros.append(f"{m}: erro de valor")
+            erros.append(f"{m}: {e}" if str(e) else f"{m}: erro de valor")
             continue
         except Exception as e:
             erros.append(f"{m}: {e}")
@@ -342,7 +420,7 @@ def resolver_voz(r, nome_personagem, motor="auto"):
         return r.voz, 0, None
     if p.voz:
         return p.voz, p.tom, p.genero or _genero_da_voz(p.voz)
-    if motor in ("piper", "espeak", "silencio"):     # esses motores não têm nossa lista de vozes
+    if motor in ("piper", "espeak", "silencio", "kokoro"):   # esses motores não usam a nossa lista de vozes do edge
         return r.voz, p.tom, p.genero
     ordem = [x.nome for x in r.personagens.values() if not x.voz]
     pos = ordem.index(p.nome) if p.nome in ordem else 0

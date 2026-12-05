@@ -242,6 +242,43 @@ def renderizar_video(video: Path, corte, velocidade: float, dur: float,
 # ----------------------------------------------------------- clipes em paralelo
 
 
+def quadros_dos_planos(dur: float, fps: int, n: int, cortes=None) -> list[int]:
+    """Quadros de cada imagem (n imagens): em partes iguais, ou até os instantes `cortes` (n-1 tempos crescentes,
+    em segundos). A soma é sempre o total de quadros do clipe, com ao menos 1 quadro por imagem."""
+    total = max(1, math.ceil(dur * fps))
+    n = min(n, total)
+    if cortes and len(cortes) >= n - 1:
+        limites, ant = [], 0
+        for k, c in enumerate(cortes[:n - 1]):
+            f = min(max(round(c * fps), ant + 1), total - (n - 1 - k))
+            limites.append(f)
+            ant = f
+        pontos = [0] + limites + [total]
+        return [b - a for a, b in zip(pontos, pontos[1:])]
+    base, sobra = divmod(total, n)
+    return [base + (1 if k < sobra else 0) for k in range(n)]
+
+
+def renderizar_planos(fontes: list[Path], dur: float, fps: int, w: int, h: int, spec, idx: int, destino: Path,
+                      cortes=None):
+    """Várias imagens numa cena: cortes secos, em partes iguais ou nos instantes `cortes` (quadros inteiros, para o
+    clipe ter a duração exata da cena). Cada imagem tem a própria câmera (a do roteiro, ou o ciclo padrão)."""
+    quadros = quadros_dos_planos(dur, fps, len(fontes), cortes)
+    partes = len(quadros)
+    arquivos = [destino.with_name(f"{destino.name}.p{k}.mp4") for k in range(partes)]
+    lista = destino.with_name(destino.name + ".txt")
+    try:
+        for k, (fonte, q, arq) in enumerate(zip(fontes, quadros, arquivos)):
+            util.verificar()
+            renderizar_imagem(Path(fonte), (q - 0.001) / fps, fps, w, h, spec, idx + k, arq)
+        lista.write_text("".join(f"file '{a.name}'\n" for a in arquivos), encoding="utf-8")
+        util.rodar(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lista, "-c", "copy",
+                    "-f", "mp4", destino])
+    finally:
+        for a in arquivos + [lista]:
+            a.unlink(missing_ok=True)
+
+
 def gerar_clipe(t: dict) -> str:
     """Renderiza UM clipe de cena. `t` só tem tipos simples (precisa ir para outro processo).
     Escreve num arquivo temporário e renomeia no fim: nunca sobra clipe pela metade no cache."""
@@ -250,6 +287,9 @@ def gerar_clipe(t: dict) -> str:
         if t["tipo"] == "video":
             renderizar_video(Path(t["fonte"]), t["corte"], t["velocidade"], t["dur"],
                              t["fps"], t["w"], t["h"], tmp, t.get("ajuste", "congelar"))
+        elif t["tipo"] == "planos":
+            renderizar_planos([Path(f) for f in t["fontes"]], t["dur"], t["fps"], t["w"], t["h"],
+                              t["camera"], t["idx"], tmp, t.get("cortes"))
         else:
             renderizar_imagem(Path(t["fonte"]), t["dur"], t["fps"], t["w"], t["h"],
                               t["camera"], t["idx"], tmp)
